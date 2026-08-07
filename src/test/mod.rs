@@ -2740,6 +2740,7 @@ mod htlc_amount_checks;
 #[cfg(unix)]
 mod inflate;
 mod init;
+mod interoperability;
 mod invoice;
 mod issue;
 mod junk_consignment_vanilla_bypass;
