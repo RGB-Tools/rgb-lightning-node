@@ -1,7 +1,7 @@
 services:
   bitcoind:
-    image: registry.gitlab.com/hashbeam/docker/bitcoind:30.2
-    command: "-fallbackfee=0.0002"
+    image: registry.gitlab.com/hashbeam/docker/bitcoind:32.1
+    command: "-fallbackfee=0.0002 -blockfilterindex=1 -rpcmaxconnections=1000"
     environment:
       MYUID: 1000
       MYGID: 1000
@@ -11,7 +11,7 @@ services:
     volumes:
       - ./datacore:/srv/app/.bitcoin
   electrs:
-    image: registry.gitlab.com/hashbeam/docker/electrs:0.11.0
+    image: registry.gitlab.com/hashbeam/docker/electrs:0.12.1
     environment:
       MYUID: 1000
       MYGID: 1000
@@ -24,7 +24,7 @@ services:
       - 50001:50001
   # its electrum RPC is only bound inside the container, so it doesn't clash with electrs
   esplora:
-    image: blockstream/esplora:latest
+    image: blockstream/esplora:v3.0.1
     entrypoint: []
     command: >
       /srv/explorer/electrs_bitcoin/bin/electrs
@@ -44,6 +44,6 @@ services:
     ports:
       - 3002:3002
   proxy:
-    image: ghcr.io/rgb-tools/rgb-proxy-server:0.3.0
+    image: ghcr.io/rgb-tools/rgb-proxy-server:0.4.0
     ports:
       - 3000:3000

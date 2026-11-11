@@ -89,4 +89,52 @@ async fn lock_unlock_changepassword() {
         "AlreadyUnlocked",
     )
     .await;
+
+    println!("3 - failed unlock");
+    lock(node1_addr).await;
+
+    // invalid node announcement data is refused before anything is started, so the node stays
+    // locked with nothing left running (in particular nothing keeping the RGB wallet open, which
+    // would make every following unlock fail)
+    let mut payload = unlock_req(&new_password);
+    payload.announce_addresses = vec![s!("not an address")];
+    let res = reqwest::Client::new()
+        .post(format!("http://{node1_addr}/unlock"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    check_response_is_nok(
+        res,
+        reqwest::StatusCode::BAD_REQUEST,
+        "Invalid announce addresses: failed to parse address 'not an address'",
+        "InvalidAnnounceAddresses",
+    )
+    .await;
+    let mut payload = unlock_req(&new_password);
+    payload.announce_alias = Some("a".repeat(33));
+    let res = reqwest::Client::new()
+        .post(format!("http://{node1_addr}/unlock"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    check_response_is_nok(
+        res,
+        reqwest::StatusCode::BAD_REQUEST,
+        "Invalid announce alias: cannot be longer than 32 bytes",
+        "InvalidAnnounceAlias",
+    )
+    .await;
+
+    unlock(node1_addr, &new_password).await;
+    assert_eq!(asset_balance_spendable(node1_addr, &asset_id).await, 1000);
+
+    println!("4 - lock+unlock in a row");
+    // a lock returns with the RGB wallet closed, so the node can be unlocked right away
+    for _ in 0..3 {
+        lock(node1_addr).await;
+        unlock(node1_addr, &new_password).await;
+    }
+    assert_eq!(asset_balance_spendable(node1_addr, &asset_id).await, 1000);
 }

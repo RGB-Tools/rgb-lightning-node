@@ -571,6 +571,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KeysendResponse'
+  /link:
+    post:
+      tags:
+        - RGB
+      summary: Link an RGB contract to another one
+      description: >-
+        Link an IFA contract to another contract on-chain, spending its link right.
+        A contract can be linked only once.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkRequest'
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkResponse'
   /listassets:
     post:
       tags:
@@ -1136,6 +1156,55 @@ components:
         offchain_inbound:
           type: integer
           example: 0
+    AssetBFA:
+      type: object
+      required:
+        - asset_id
+        - ticker
+        - name
+        - precision
+        - known_circulating_supply
+        - timestamp
+        - added_at
+        - balance
+      properties:
+        asset_id:
+          type: string
+          example: rgb:CJkb4YZw-jRiz2sk-~PARPio-wtVYI1c-XAEYCqO-wTfvRZ8
+        ticker:
+          type: string
+          example: USDT
+        name:
+          type: string
+          example: Tether
+        details:
+          type:
+            - string
+            - 'null'
+          example: asset details
+        precision:
+          type: integer
+          example: 0
+        known_circulating_supply:
+          type: integer
+          example: 888
+        timestamp:
+          type: integer
+          example: 1691160565
+        added_at:
+          type: integer
+          example: 1691161979
+        balance:
+          $ref: '#/components/schemas/AssetBalanceResponse'
+        media:
+          oneOf:
+            - $ref: '#/components/schemas/Media'
+            - type: 'null'
+        reject_list:
+          description: Where the reject list the asset commits to is published, if any
+          oneOf:
+            - $ref: '#/components/schemas/RejectListInfo'
+            - type: 'null'
     AssetCFA:
       type: object
       required:
@@ -1270,11 +1339,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Media'
             - type: 'null'
-        reject_list_url:
-          type:
-            - string
-            - 'null'
-          example: https://some.domain/someasset/rejectlist
+        reject_list:
+          description: Where the reject list the asset commits to is published, if any
+          oneOf:
+            - $ref: '#/components/schemas/RejectListInfo'
+            - type: 'null'
     AssetMetadataRequest:
       type: object
       required:
@@ -1328,6 +1397,20 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Token'
             - type: 'null'
+        linked_from_contract:
+          description: ID of the contract that is linked from, if any
+          type:
+            - string
+            - 'null'
+          example: null
+        linked_to_contract:
+          description: >-
+            ID of the contract that has been linked to, if linked by this node: a link
+            assigns nothing, so no consignment received later carries it
+          type:
+            - string
+            - 'null'
+          example: null
     AssetNIA:
       type: object
       required:
@@ -1379,6 +1462,7 @@ components:
         - Uda
         - Cfa
         - Ifa
+        - Bfa
     AssetUDA:
       type: object
       required:
@@ -1424,6 +1508,8 @@ components:
         - $ref: '#/components/schemas/AssignmentFungible'
         - $ref: '#/components/schemas/AssignmentNonFungible'
         - $ref: '#/components/schemas/AssignmentInflationRight'
+        - $ref: '#/components/schemas/AssignmentLinkRight'
+        - $ref: '#/components/schemas/AssignmentMintRight'
         - $ref: '#/components/schemas/AssignmentAny'
       discriminator:
         propertyName: type
@@ -1431,6 +1517,8 @@ components:
           Fungible: '#/components/schemas/AssignmentFungible'
           NonFungible: '#/components/schemas/AssignmentNonFungible'
           InflationRight: '#/components/schemas/AssignmentInflationRight'
+          LinkRight: '#/components/schemas/AssignmentLinkRight'
+          MintRight: '#/components/schemas/AssignmentMintRight'
           Any: '#/components/schemas/AssignmentAny'
     AssignmentAny:
       type: object
@@ -1467,6 +1555,22 @@ components:
         value:
           type: integer
           example: 200
+    AssignmentLinkRight:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum: [LinkRight]
+    AssignmentMintRight:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum: [MintRight]
     AssignmentNonFungible:
       type: object
       required:
@@ -1487,6 +1591,42 @@ components:
         password:
           type: string
           example: nodepassword
+    BitcoindAuth:
+      description: >
+        Credentials for the RPC of the bitcoind node used as indexer. Only username and
+        password are supported, not the cookie file.
+      oneOf:
+        - $ref: '#/components/schemas/BitcoindAuthUserPass'
+      discriminator:
+        propertyName: type
+        mapping:
+          UserPass: '#/components/schemas/BitcoindAuthUserPass'
+    BitcoindAuthUserPass:
+      type: object
+      required:
+        - type
+        - value
+      properties:
+        type:
+          type: string
+          enum: [UserPass]
+        value:
+          type: object
+          required:
+            - username
+            - password
+          properties:
+            username:
+              type: string
+              example: user
+            password:
+              type: string
+              example: password
+      example:
+        type: UserPass
+        value:
+          username: user
+          password: password
     BitcoinNetwork:
       type: string
       example: Regtest
@@ -1650,6 +1790,11 @@ components:
         indexer_url:
           type: string
           example: 127.0.0.1:50001
+        bitcoind_auth:
+          oneOf:
+            - $ref: '#/components/schemas/BitcoindAuth'
+            - type: 'null'
+          example: null
     CheckIndexerUrlResponse:
       type: object
       required:
@@ -1792,6 +1937,7 @@ components:
         - assignment
         - network
         - transport_endpoints
+        - encryption
         - unknown_query_params
       properties:
         recipient_id:
@@ -1822,6 +1968,13 @@ components:
           items:
             type: string
             example: rpcs://proxy.iriswallet.com/0.2/json-rpc
+        public_key:
+          type:
+            - string
+            - 'null'
+          example: a3f1c2d4e5b60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+        encryption:
+          $ref: '#/components/schemas/Encryption'
         unknown_query_params:
           type: object
           additionalProperties:
@@ -1889,6 +2042,12 @@ components:
           example: [82, 76, 78]
     EmptyResponse:
       type: object
+    Encryption:
+      type: string
+      enum:
+        - Required
+        - Unsupported
+        - Optional
     EstimateFeeRequest:
       type: object
       required:
@@ -2025,8 +2184,48 @@ components:
     IndexerProtocol:
       type: string
       enum:
+        - Bitcoind
         - Electrum
         - Esplora
+    EvmChain:
+      type: object
+      required:
+        - rpc_url
+        - min_mint_lock_blocks
+        - max_mint_lock_blocks
+      properties:
+        rpc_url:
+          description: >-
+            URL of a trusted EVM JSON-RPC endpoint connected to the chain, used
+            to confirm mints of bridged (BFA) assets
+          type: string
+          example: https://evm.example.com
+        min_mint_lock_blocks:
+          description: >-
+            Minimum number of blocks, after the latest one, the block a mint
+            commits to has to be when minting
+          type: integer
+          example: 20
+        max_mint_lock_blocks:
+          description: >-
+            Maximum number of blocks, after the latest one, the block a mint
+            commits to can be (received mints committing further are refused)
+          type: integer
+          example: 100
+    EvmContractInfo:
+      type: object
+      required:
+        - chain_id
+        - address
+      properties:
+        chain_id:
+          description: EIP-155 chain ID of the chain the contract is deployed on
+          type: integer
+          example: 1
+        address:
+          description: Address of the contract, hex-encoded with the 0x prefix
+          type: string
+          example: '0x5fbdb2315678afecb367f032d93f642f64180aa3'
     InflateRequest:
       type: object
       required:
@@ -2170,6 +2369,29 @@ components:
             - string
             - 'null'
           example: https://some.domain/someasset/rejectlist
+        link_right:
+          description: >-
+            Whether to issue the contract with its link right (on a separate UTXO),
+            which can be spent once to link the contract to another one
+          type: boolean
+          default: false
+          example: false
+        linked_from_contract:
+          description: >-
+            ID of the contract that is linked from, which needs to be known to the node, to
+            check its schema supports links and it is unlinked, unless skip_contract_checks
+            is true
+          type:
+            - string
+            - 'null'
+          example: null
+        skip_contract_checks:
+          description: >-
+            Whether to skip the checks on linked_from_contract, e.g. to link from a contract the
+            node doesn't know
+          type: boolean
+          default: false
+          example: false
     IssueAssetIFAResponse:
       type: object
       required:
@@ -2337,6 +2559,42 @@ components:
             indexer_url:
               type: string
               example: 127.0.0.1:50001
+    LinkRequest:
+      type: object
+      required:
+        - asset_id
+        - linked_to_contract
+        - fee_rate
+        - min_confirmations
+      properties:
+        asset_id:
+          type: string
+          example: rgb:CJkb4YZw-jRiz2sk-~PARPio-wtVYI1c-XAEYCqO-wTfvRZ8
+        linked_to_contract:
+          type: string
+          example: rgb:qVBLRsmQ-HDxnHan-fWkAw2E-iZyVGBH-Lst_Wr0-ccA8EFw
+        fee_rate:
+          type: integer
+          example: 5
+        min_confirmations:
+          type: integer
+          example: 1
+        skip_contract_checks:
+          description: >-
+            Whether to skip the checks on linked_to_contract, which otherwise needs to be known to
+            the node and to have been issued linked from the contract, e.g. to link to a contract the
+            node doesn't know
+          type: boolean
+          default: false
+          example: false
+    LinkResponse:
+      type: object
+      required:
+        - txid
+      properties:
+        txid:
+          type: string
+          example: 7c2c95b9c2aa0a7d140495b664de7973b76561de833f0dd84def3efa08941664
     ListAssetsRequest:
       type: object
       required:
@@ -2354,6 +2612,7 @@ components:
         - uda
         - cfa
         - ifa
+        - bfa
       properties:
         nia:
           type:
@@ -2379,6 +2638,12 @@ components:
             - 'null'
           items:
             $ref: '#/components/schemas/AssetIFA'
+        bfa:
+          type:
+            - array
+            - 'null'
+          items:
+            $ref: '#/components/schemas/AssetBFA'
     ListChannelsResponse:
       type: object
       required:
@@ -2894,6 +3159,7 @@ components:
         - recipient_id
         - assignment
         - transport_endpoints
+        - encryption
       properties:
         recipient_id:
           type: string
@@ -2909,6 +3175,18 @@ components:
           items:
             type: string
             example: rpc://127.0.0.1:3000/json-rpc
+        public_key:
+          type:
+            - string
+            - 'null'
+          example: a3f1c2d4e5b60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+        encryption:
+          $ref: '#/components/schemas/Encryption'
+        expiration_timestamp:
+          type:
+            - integer
+            - 'null'
+          example: 1691160565
     RecipientType:
       type: string
       enum:
@@ -2987,6 +3265,41 @@ components:
       enum:
         - WaitingCounterparty
         - WaitingConfirmations
+    RejectListInfo:
+      oneOf:
+        - $ref: '#/components/schemas/RejectListInfoUrl'
+        - $ref: '#/components/schemas/RejectListInfoEvm'
+      discriminator:
+        propertyName: type
+        mapping:
+          Url: '#/components/schemas/RejectListInfoUrl'
+          Evm: '#/components/schemas/RejectListInfoEvm'
+    RejectListInfoEvm:
+      description: >-
+        A reject list kept by a contract deployed on an EVM-compatible chain
+      type: object
+      required:
+        - type
+        - value
+      properties:
+        type:
+          type: string
+          enum: [Evm]
+        value:
+          $ref: '#/components/schemas/EvmContractInfo'
+    RejectListInfoUrl:
+      description: A reject list served at a URL
+      type: object
+      required:
+        - type
+        - value
+      properties:
+        type:
+          type: string
+          enum: [Url]
+        value:
+          type: string
+          example: https://some.domain/someasset/rejectlist
     RestoreRequest:
       type: object
       required:
@@ -3056,6 +3369,14 @@ components:
             type: string
           example:
             - rpc://127.0.0.1:3000/json-rpc
+        encryption:
+          description: >-
+            Whether the consignment and media sent through the proxy must, may or must not be
+            encrypted for this node, defaulting to Required if null
+          oneOf:
+            - $ref: '#/components/schemas/Encryption'
+            - type: 'null'
+          example: null
     RgbInvoiceResponse:
       type: object
       required:
@@ -3187,6 +3508,11 @@ components:
         expiration_timestamp:
           type: integer
           example: 1695811760
+        sender_transport_endpoint:
+          type:
+            - string
+            - 'null'
+          example: rpc://127.0.0.1:3000/json-rpc
         recipient_map:
           type: object
           additionalProperties:
@@ -3201,12 +3527,16 @@ components:
                   value: 400
                 transport_endpoints:
                   - rpc://127.0.0.1:3000/json-rpc
+                public_key: a3f1c2d4e5b60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+                encryption: Required
               - recipient_id: "utxob:3GkRrhR-fFXDLIZ6-0anqGuzU-hHn4NeS-tUoyOdT-8SuVcZ0-5OZvvi"
                 assignment:
                   type: Fungible
                   value: 200
                 transport_endpoints:
                   - rpc://127.0.0.1:3000/json-rpc
+                public_key: a3f1c2d4e5b60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+                encryption: Required
             rgb:d8qDVS5X-ICVG2uM-CPr3yO4-lfBhgjt-7FN1EPE-ApY1LcM:
               - recipient_id: "utxob:4HlSsiS-gGYEMKA7-1borHvaV-iIo5OfT-uVpzPeU-9TvWdA1-6PAwwj"
                 assignment:
@@ -3214,6 +3544,8 @@ components:
                   value: 100
                 transport_endpoints:
                   - rpc://127.0.0.1:3000/json-rpc
+                public_key: a3f1c2d4e5b60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+                encryption: Required
     SendRgbResponse:
       type: object
       required:
@@ -3474,6 +3806,7 @@ components:
         - status
         - assignments
         - kind
+        - change_utxos
         - transport_endpoints
       properties:
         idx:
@@ -3512,11 +3845,11 @@ components:
             - string
             - 'null'
           example: efed66f5309396ff43c8a09941c8103d9d5bbffd473ad9f13013ac89fb6b4671:0
-        change_utxo:
-          type:
-            - string
-            - 'null'
-          example: null
+        change_utxos:
+          type: array
+          items:
+            type: string
+          example: []
         expiration_timestamp:
           type:
             - integer
@@ -3536,6 +3869,8 @@ components:
         - Send
         - Inflation
         - Burn
+        - Link
+        - Mint
     TransferStatus:
       type: string
       enum:
@@ -3581,6 +3916,21 @@ components:
         indexer_url:
           type: string
           example: 127.0.0.1:50001
+        bitcoind_auth:
+          oneOf:
+            - $ref: '#/components/schemas/BitcoindAuth'
+            - type: 'null'
+          example: null
+        evm_chains:
+          description: >-
+            EVM chains used to confirm mints of bridged (BFA) assets, by EIP-155
+            chain ID. Each endpoint is checked when unlocking. Ignored on mainnet, where
+            bridged assets aren't supported.
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/EvmChain'
+          default: {}
+          example: {}
         announce_addresses:
           type: array
           items:

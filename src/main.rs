@@ -1,5 +1,14 @@
-#[cfg(not(any(feature = "electrum", feature = "esplora")))]
-compile_error!("at least one of the `electrum` and `esplora` features needs to be enabled");
+#[cfg(not(any(feature = "bitcoind", feature = "electrum", feature = "esplora")))]
+compile_error!(
+    "at least one of the `bitcoind`, `electrum` and `esplora` features needs to be enabled"
+);
+
+// LDK can only sync against an electrum or esplora indexer
+#[cfg(all(
+    feature = "transaction-sync",
+    not(any(feature = "electrum", feature = "esplora"))
+))]
+compile_error!("the `transaction-sync` feature requires `electrum` or `esplora`");
 
 #[cfg(not(any(feature = "block-sync", feature = "transaction-sync")))]
 compile_error!(
@@ -64,9 +73,9 @@ use crate::routes::{
     decode_ln_invoice, decode_rgb_invoice, decode_swapstring, disconnect_peer, estimate_fee,
     fail_transfers, get_asset_media, get_channel_id, get_consignment, get_payment, get_swap,
     inflate, init, invoice_status, issue_asset_cfa, issue_asset_ifa, issue_asset_nia,
-    issue_asset_uda, keysend, list_assets, list_channels, list_payments, list_peers, list_swaps,
-    list_transactions, list_transfers, list_unspents, ln_invoice, lock, maker_execute, maker_init,
-    network_info, node_info, open_channel, post_asset_media, provide_out_of_band_ack,
+    issue_asset_uda, keysend, link, list_assets, list_channels, list_payments, list_peers,
+    list_swaps, list_transactions, list_transfers, list_unspents, ln_invoice, lock, maker_execute,
+    maker_init, network_info, node_info, open_channel, post_asset_media, provide_out_of_band_ack,
     provide_out_of_band_consignment, refresh_transfers, restore, revoke_token, rgb_invoice,
     send_btc, send_onion_message, send_payment, send_rgb, shutdown, sign_message, sync, taker,
     unlock,
@@ -182,6 +191,7 @@ pub(crate) async fn app(args: UserArgs) -> Result<(Router, Arc<AppState>), AppEr
         .route("/issueassetnia", post(issue_asset_nia))
         .route("/issueassetuda", post(issue_asset_uda))
         .route("/keysend", post(keysend))
+        .route("/link", post(link))
         .route("/listassets", post(list_assets))
         .route("/listchannels", get(list_channels))
         .route("/listpayments", get(list_payments))

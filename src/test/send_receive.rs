@@ -27,12 +27,12 @@ async fn send_receive() {
 
     let asset_id = issue_asset_nia(node1_addr).await.asset_id;
 
-    let recipient_id_n2a = rgb_invoice(node2_addr, None, false).await.recipient_id;
+    let invoice_n2a = rgb_invoice(node2_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(400),
-        recipient_id_n2a,
+        &invoice_n2a,
         None,
     )
     .await;
@@ -44,12 +44,12 @@ async fn send_receive() {
     assert_eq!(asset_balance_spendable(node2_addr, &asset_id).await, 400);
 
     let asset_id_2 = issue_asset_nia(node1_addr).await.asset_id;
-    let recipient_id_n2a_asset2 = rgb_invoice(node2_addr, None, false).await.recipient_id;
+    let invoice_n2a_asset2 = rgb_invoice(node2_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id_2,
         Assignment::Fungible(300),
-        recipient_id_n2a_asset2,
+        &invoice_n2a_asset2,
         None,
     )
     .await;
@@ -59,60 +59,55 @@ async fn send_receive() {
     refresh_transfers(node1_addr).await;
     assert_eq!(asset_balance_spendable(node2_addr, &asset_id_2).await, 300);
 
-    let RgbInvoiceResponse {
-        recipient_id: recipient_id_n1a,
-        invoice,
-        ..
-    } = rgb_invoice_with_assignment(
+    let invoice_n1a = rgb_invoice_with_assignment(
         node1_addr,
         Some(asset_id.clone()),
         Some(Assignment::Fungible(200)),
         true,
     )
     .await;
-    let recipient_id_n3a = rgb_invoice(node3_addr, None, true).await.recipient_id;
-    let recipient_id_n1a_asset2 = rgb_invoice_with_assignment(
+    let invoice_n3a = rgb_invoice(node3_addr, None, true).await;
+    let invoice_n1a_asset2 = rgb_invoice_with_assignment(
         node1_addr,
         Some(asset_id_2.clone()),
         Some(Assignment::Fungible(100)),
         false,
     )
-    .await
-    .recipient_id;
+    .await;
     send_assets(
         node2_addr,
         HashMap::from([
             (
                 asset_id.clone(),
                 vec![
-                    Recipient {
-                        recipient_id: recipient_id_n1a.clone(),
-                        witness_data: Some(WitnessData {
+                    recipient(
+                        &invoice_n1a,
+                        Some(WitnessData {
                             amount_sat: 1200,
                             blinding: None,
                         }),
-                        assignment: Assignment::Fungible(200),
-                        transport_endpoints: vec![PROXY_ENDPOINT_LOCAL.to_string()],
-                    },
-                    Recipient {
-                        recipient_id: recipient_id_n3a,
-                        witness_data: Some(WitnessData {
+                        Assignment::Fungible(200),
+                        vec![PROXY_ENDPOINT_LOCAL.to_string()],
+                    ),
+                    recipient(
+                        &invoice_n3a,
+                        Some(WitnessData {
                             amount_sat: 1200,
                             blinding: None,
                         }),
-                        assignment: Assignment::Fungible(50),
-                        transport_endpoints: vec![PROXY_ENDPOINT_LOCAL.to_string()],
-                    },
+                        Assignment::Fungible(50),
+                        vec![PROXY_ENDPOINT_LOCAL.to_string()],
+                    ),
                 ],
             ),
             (
                 asset_id_2.clone(),
-                vec![Recipient {
-                    recipient_id: recipient_id_n1a_asset2,
-                    witness_data: None,
-                    assignment: Assignment::Fungible(100),
-                    transport_endpoints: vec![PROXY_ENDPOINT_LOCAL.to_string()],
-                }],
+                vec![recipient(
+                    &invoice_n1a_asset2,
+                    None,
+                    Assignment::Fungible(100),
+                    vec![PROXY_ENDPOINT_LOCAL.to_string()],
+                )],
             ),
         ]),
         true,
@@ -131,8 +126,8 @@ async fn send_receive() {
     assert_eq!(asset_balance_spendable(node2_addr, &asset_id_2).await, 200);
 
     // check decoded RGB invoice (with asset ID)
-    let decoded = decode_rgb_invoice(node1_addr, &invoice).await;
-    assert_eq!(decoded.recipient_id, recipient_id_n1a);
+    let decoded = decode_rgb_invoice(node1_addr, &invoice_n1a.invoice).await;
+    assert_eq!(decoded.recipient_id, invoice_n1a.recipient_id);
     assert!(matches!(decoded.asset_schema, Some(AssetSchema::Nia)));
     assert_eq!(decoded.asset_id, Some(asset_id.clone()));
     assert_eq!(decoded.assignment, Assignment::Fungible(200));
@@ -140,31 +135,27 @@ async fn send_receive() {
     assert!(decoded.expiration_timestamp.is_some());
     assert_eq!(decoded.transport_endpoints, vec![PROXY_ENDPOINT_LOCAL]);
 
-    let recipient_id_n2b =
-        rgb_invoice_with_assignment(node2_addr, None, Some(Assignment::Fungible(100)), false)
-            .await
-            .recipient_id;
-    let recipient_id_n3b =
-        rgb_invoice_with_assignment(node3_addr, None, Some(Assignment::Fungible(150)), false)
-            .await
-            .recipient_id;
+    let invoice_n2b =
+        rgb_invoice_with_assignment(node2_addr, None, Some(Assignment::Fungible(100)), false).await;
+    let invoice_n3b =
+        rgb_invoice_with_assignment(node3_addr, None, Some(Assignment::Fungible(150)), false).await;
     send_assets(
         node1_addr,
         HashMap::from([(
             asset_id.clone(),
             vec![
-                Recipient {
-                    recipient_id: recipient_id_n2b,
-                    witness_data: None,
-                    assignment: Assignment::Fungible(100),
-                    transport_endpoints: vec![PROXY_ENDPOINT_LOCAL.to_string()],
-                },
-                Recipient {
-                    recipient_id: recipient_id_n3b,
-                    witness_data: None,
-                    assignment: Assignment::Fungible(150),
-                    transport_endpoints: vec![PROXY_ENDPOINT_LOCAL.to_string()],
-                },
+                recipient(
+                    &invoice_n2b,
+                    None,
+                    Assignment::Fungible(100),
+                    vec![PROXY_ENDPOINT_LOCAL.to_string()],
+                ),
+                recipient(
+                    &invoice_n3b,
+                    None,
+                    Assignment::Fungible(150),
+                    vec![PROXY_ENDPOINT_LOCAL.to_string()],
+                ),
             ],
         )]),
         true,

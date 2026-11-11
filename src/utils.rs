@@ -33,7 +33,7 @@ use tokio::sync::{Mutex as TokioMutex, MutexGuard as TokioMutexGuard};
 use tokio_util::sync::CancellationToken;
 
 use crate::crypto::{decrypt_mnemonic, encrypt_mnemonic};
-use crate::ldk::{ChannelIdsMap, Router};
+use crate::ldk::{BackgroundTasks, ChannelIdsMap, Router};
 use crate::rgb::{get_rgb_channel_info_optional, RgbLibWalletWrapper};
 use crate::rgb_file_transfer::RgbFileTransferHandler;
 use crate::routes::{DEFAULT_FINAL_CLTV_EXPIRY_DELTA, HTLC_MIN_MSAT};
@@ -119,6 +119,7 @@ pub(crate) struct UnlockedAppState {
     pub(crate) router: Arc<Router>,
     pub(crate) output_sweeper: Arc<OutputSweeper>,
     pub(crate) channel_ids_map: Arc<Mutex<ChannelIdsMap>>,
+    pub(crate) background_tasks: BackgroundTasks,
 }
 
 impl UnlockedAppState {

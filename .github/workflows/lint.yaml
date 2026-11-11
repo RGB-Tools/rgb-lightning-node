@@ -26,6 +26,12 @@ jobs:
           - block-sync,transaction-sync,electrum
           - block-sync,transaction-sync,esplora
           - block-sync,transaction-sync,electrum,esplora
+          - block-sync,bitcoind
+          - block-sync,bitcoind,electrum
+          - block-sync,bitcoind,esplora
+          - transaction-sync,bitcoind,electrum
+          - transaction-sync,bitcoind,esplora
+          - block-sync,transaction-sync,bitcoind,electrum,esplora
     steps:
       - uses: actions/checkout@v6
         with:

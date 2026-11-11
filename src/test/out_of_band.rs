@@ -19,20 +19,13 @@ async fn out_of_band() {
     let asset_id = issue_asset_nia(node1_addr).await.asset_id;
 
     // receiver creates a blind invoice with no transport endpoints (out-of-band exchange)
-    let recipient_id = rgb_invoice_oob(node2_addr, None, Some(Assignment::Fungible(400)), false)
-        .await
-        .recipient_id;
+    let invoice = rgb_invoice_oob(node2_addr, None, Some(Assignment::Fungible(400)), false).await;
 
     // sender pays the invoice out-of-band (empty transport endpoints); donation is false so the
     // batch waits for the counterparty ACK before being broadcast
     let recipient_map = HashMap::from([(
         asset_id.clone(),
-        vec![Recipient {
-            recipient_id: recipient_id.clone(),
-            witness_data: None,
-            assignment: Assignment::Fungible(400),
-            transport_endpoints: vec![],
-        }],
+        vec![recipient(&invoice, None, Assignment::Fungible(400), vec![])],
     )]);
     let txid = send_assets(node1_addr, recipient_map, false).await;
     assert!(!txid.is_empty());
@@ -54,7 +47,7 @@ async fn out_of_band() {
     let sender_send_transfer = list_transfers(node1_addr, &asset_id)
         .await
         .into_iter()
-        .find(|t| t.recipient_id.as_deref() == Some(recipient_id.as_str()))
+        .find(|t| t.recipient_id.as_deref() == Some(invoice.recipient_id.as_str()))
         .expect("sender should have a send transfer for the recipient");
     assert_eq!(
         sender_send_transfer.status,
@@ -62,7 +55,7 @@ async fn out_of_band() {
     );
 
     // sender records the ACK: being the only recipient, this completes the batch and broadcasts it
-    let ack = provide_out_of_band_ack(node1_addr, &recipient_id).await;
+    let ack = provide_out_of_band_ack(node1_addr, &invoice.recipient_id).await;
     let operation = ack
         .operation
         .expect("recording the last recipient's ACK should complete and broadcast the batch");
@@ -77,7 +70,7 @@ async fn out_of_band() {
     assert_eq!(asset_balance_spendable(node2_addr, &asset_id).await, 400);
 
     // ACKing a transfer that is no longer WaitingCounterparty is a client error
-    let res = provide_out_of_band_ack_res(node1_addr, &recipient_id).await;
+    let res = provide_out_of_band_ack_res(node1_addr, &invoice.recipient_id).await;
     check_response_is_nok(
         res,
         reqwest::StatusCode::BAD_REQUEST,
@@ -109,19 +102,12 @@ async fn out_of_band_media() {
     let media_digest = asset.media.unwrap().digest;
 
     // receiver creates a blind invoice with no transport endpoints (out-of-band exchange)
-    let recipient_id = rgb_invoice_oob(node2_addr, None, Some(Assignment::Fungible(400)), false)
-        .await
-        .recipient_id;
+    let invoice = rgb_invoice_oob(node2_addr, None, Some(Assignment::Fungible(400)), false).await;
 
     // sender pays the invoice out-of-band (empty transport endpoints)
     let recipient_map = HashMap::from([(
         asset_id.clone(),
-        vec![Recipient {
-            recipient_id: recipient_id.clone(),
-            witness_data: None,
-            assignment: Assignment::Fungible(400),
-            transport_endpoints: vec![],
-        }],
+        vec![recipient(&invoice, None, Assignment::Fungible(400), vec![])],
     )]);
     let txid = send_assets(node1_addr, recipient_map, false).await;
     assert!(!txid.is_empty());
@@ -147,7 +133,7 @@ async fn out_of_band_media() {
     assert_eq!(hex_str_to_vec(&received_media_hex).unwrap(), media_bytes);
 
     // sender records the ACK to complete and broadcast the batch
-    let ack = provide_out_of_band_ack(node1_addr, &recipient_id).await;
+    let ack = provide_out_of_band_ack(node1_addr, &invoice.recipient_id).await;
     let operation = ack
         .operation
         .expect("recording the last recipient's ACK should complete and broadcast the batch");

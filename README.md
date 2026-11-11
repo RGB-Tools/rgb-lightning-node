@@ -45,8 +45,16 @@ docker build -t rgb-lightning-node .
 
 ### Indexer support
 
-Support for the indexer protocols is behind cargo features, `electrum` and
-`esplora` (both enabled by default). At least one of them needs to be enabled.
+Support for the indexer protocols is behind cargo features, `bitcoind`,
+`electrum` and `esplora` (all enabled by default). At least one of them needs to
+be enabled; the `transaction-sync` backend additionally requires `electrum` or
+`esplora`, since LDK cannot sync against bitcoind in that mode.
+
+The RGB wallet can use a bitcoind node (with `-txindex` enabled) directly as its
+indexer: provide the RPC username and password via `bitcoind_auth` when
+unlocking. Cookie file authentication isn't supported: configure the RPC
+credentials with `-rpcauth` (or `-rpcuser`/`-rpcpassword`). This is independent
+from the LDK [sync mode](#sync-modes), which is selected via `ldk_chain_sync`.
 
 To support electrum indexers only:
 ```sh
@@ -58,6 +66,12 @@ To support esplora indexers only:
 cargo install --locked --path . --no-default-features --features esplora,block-sync,transaction-sync
 ```
 
+To support a bitcoind indexer only (`block-sync` is then the only available
+chain sync backend):
+```sh
+cargo install --locked --path . --no-default-features --features bitcoind,block-sync
+```
+
 ### Chain sync support
 
 Support for the chain sync backends is behind cargo features, `block-sync` and
@@ -66,19 +80,21 @@ enabled. See [Sync modes](#sync-modes) for what each backend does.
 
 To support the block-sync backend only:
 ```sh
-cargo install --locked --path . --no-default-features --features block-sync,electrum,esplora
+cargo install --locked --path . --no-default-features --features block-sync,bitcoind,electrum,esplora
 ```
 
 To support the transaction-sync backend only:
 ```sh
-cargo install --locked --path . --no-default-features --features transaction-sync,electrum,esplora
+cargo install --locked --path . --no-default-features --features transaction-sync,bitcoind,electrum,esplora
 ```
 
 ## Run
 
 In order to operate, the node will need:
-- a bitcoind node (only for the `BlockSync` [sync mode](#sync-modes))
-- an indexer instance (electrum or esplora)
+- a bitcoind node (only for the `BlockSync` [sync mode](#sync-modes) or when
+  used as the RGB wallet indexer)
+- an indexer instance (electrum or esplora), unless the RGB wallet uses
+  bitcoind as its indexer and LDK runs in `BlockSync` mode
 
 Once services are running, daemons can be started.
 Each daemon needs to be started in a separate shell with `rgb-lightning-node`,
@@ -172,6 +188,10 @@ When unlocking regtest nodes use the following local services:
 - bitcoind_rpc_port: 18443
 - indexer_url: 127.0.0.1:50001
 
+To use the regtest bitcoind as the RGB wallet indexer instead:
+- indexer_url: http://127.0.0.1:18443
+- bitcoind_auth: `{"type": "UserPass", "value": {"username": "user", "password": "password"}}`
+
 To unlock a regtest nodes running in docker use the following local services:
 - bitcoind_rpc_username: user
 - bitcoind_rpc_password: password
@@ -262,6 +282,7 @@ The node currently exposes the following APIs:
 - `/issueassetnia` (POST)
 - `/issueassetuda` (POST)
 - `/keysend` (POST)
+- `/link` (POST)
 - `/listassets` (POST)
 - `/listchannels` (GET)
 - `/listpayments` (GET)
@@ -413,7 +434,10 @@ RGB consignments can be exchanged in three ways:
   `/provideoutofbandack`. No extra service required.
 - **RGB proxy**: pass proxy URLs in `transport_endpoints`; consignments and
   ACKs are relayed automatically by an [RGB proxy server]. Use
-  `/checkproxyendpoint` to validate a URL.
+  `/checkproxyendpoint` to validate a URL. The `encryption` field of
+  `/rgbinvoice` sets whether the sender must (`Required`), may (`Optional`) or
+  must not (`Unsupported`) encrypt the consignment and media it uploads to the
+  proxy; when omitted, it defaults to `Required`.
 
 Example proxy URLs (only when using proxy transport):
 
@@ -421,6 +445,40 @@ Example proxy URLs (only when using proxy transport):
 |-------------|-----------------------|
 | Local | `rpc://127.0.0.1:3000/json-rpc` |
 | Public | `rpcs://proxy.iriswallet.com/0.2/json-rpc` |
+
+### Bridged assets
+
+Bridged assets (BFA schema) are backed by tokens locked on a bridge contract
+on an EVM chain, so validating their mints requires querying that chain. To
+receive them, provide a trusted EVM JSON-RPC endpoint for each chain via the
+`evm_chains` field of the `/unlock` payload, keyed by EIP-155 chain ID, e.g.:
+
+```json
+"evm_chains": {
+  "1": {
+    "rpc_url": "https://evm.example.com",
+    "min_mint_lock_blocks": 20,
+    "max_mint_lock_blocks": 100
+  }
+}
+```
+
+Each endpoint is checked when unlocking. The node trusts it to report the
+chain state faithfully, so use an endpoint you control or trust. Receiving a
+bridged asset from a chain with no configured endpoint fails.
+
+Like IFA assets, bridged assets are not available on mainnet, where
+`evm_chains` is ignored.
+
+### Asset links
+
+An IFA asset can be issued with its link right (`link_right` in
+`/issueassetifa`), which can be spent once via `/link` to point the asset to
+another contract (e.g. one replacing it). The new asset can declare the one it
+replaces via `linked_from_contract` at issuance. Both links are reported by
+`/assetmetadata`.
+
+IFA assets, and so links, are not available on mainnet.
 
 ## Sync modes
 

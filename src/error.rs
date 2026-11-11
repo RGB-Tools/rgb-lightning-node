@@ -46,11 +46,17 @@ pub enum APIError {
     #[error("Batch transfer cannot be set to failed status")]
     CannotFailBatchTransfer,
 
+    #[error("An asset cannot be linked to itself")]
+    CannotLinkToItself,
+
     #[error("Cannot provide out-of-band ACK: {0}")]
     CannotProvideOutOfBandAck(String),
 
     #[error("Cannot provide out-of-band consignment: {0}")]
     CannotProvideOutOfBandConsignment(String),
+
+    #[error("Cannot use {0} schema on mainnet")]
+    CannotUseSchemaOnMainnet(String),
 
     #[error("Cannot call other APIs while node is changing state")]
     ChangingState,
@@ -64,11 +70,17 @@ pub enum APIError {
     #[error("Consignment not found")]
     ConsignmentNotFound,
 
+    #[error("Consignment rejected by the reject list of its asset, rejected opouts: {0}")]
+    ConsignmentRejected(String),
+
     #[error("The stored mnemonic is corrupted: {0}")]
     CorruptedMnemonic(String),
 
     #[error("Another payment for this invoice is already in status {0}")]
     DuplicatePayment(String),
+
+    #[error("EVM chain ID mismatch: expected chain ID {0}, the RPC endpoint is on chain ID {1}")]
+    EvmChainIdMismatch(u64, u64),
 
     #[error("The swap offer has expired")]
     ExpiredSwapOffer,
@@ -167,6 +179,15 @@ pub enum APIError {
     #[error("Trying to request fee estimation for an invalid block number")]
     InvalidEstimationBlocks,
 
+    #[error("Invalid EVM chain: {0}")]
+    InvalidEvmChain(String),
+
+    #[error("Invalid EVM contract address: {0}")]
+    InvalidEvmContractAddress(String),
+
+    #[error("Invalid EVM RPC URL: {0}")]
+    InvalidEvmRpcUrl(String),
+
     #[error("Invalid expiration")]
     InvalidExpiration,
 
@@ -178,6 +199,9 @@ pub enum APIError {
 
     #[error("Invalid invoice: {0}")]
     InvalidInvoice(String),
+
+    #[error("Contract {0} cannot be linked: {1}")]
+    InvalidLinkedContract(String, String),
 
     #[error("Invalid media digest")]
     InvalidMediaDigest,
@@ -227,8 +251,17 @@ pub enum APIError {
     #[error("The provided recipient ID is for a different network than the wallet's one")]
     InvalidRecipientNetwork,
 
+    #[error("Invalid reject list: {0}")]
+    InvalidRejectList(String),
+
+    #[error("Invalid reject list URL: {0}")]
+    InvalidRejectListUrl(String),
+
     #[error("Invalid request: {0}")]
     InvalidRequest(String),
+
+    #[error("Invalid RGB public key: {0}")]
+    InvalidRgbPubkey(String),
 
     #[error("Invalid swap: {0}")]
     InvalidSwap(String),
@@ -250,6 +283,9 @@ pub enum APIError {
 
     #[error("Invalid txid: {0}")]
     InvalidTxid(String),
+
+    #[error("Invoice expired")]
+    InvoiceExpired,
 
     #[error("IO error: {0}")]
     IO(#[from] std::io::Error),
@@ -281,6 +317,9 @@ pub enum APIError {
 
     #[error("No uncolored UTXOs are available (hint: call createutxos)")]
     NoAvailableUtxos,
+
+    #[error("No EVM RPC URL configured for chain ID {0} (hint: set evm_chains when unlocking)")]
+    NoEvmRpcUrl(u64),
 
     #[error("No route found")]
     NoRoute,
@@ -318,6 +357,9 @@ pub enum APIError {
     #[error("Unknown LN invoice")]
     UnknownLNInvoice,
 
+    #[error("Contract {0} is not known to the node")]
+    UnknownLinkedContract(String),
+
     #[error("Unknown temporary channel ID")]
     UnknownTemporaryChannelId,
 
@@ -333,8 +375,19 @@ pub enum APIError {
     #[error("Layer 1 {0} is not supported")]
     UnsupportedLayer1(String),
 
+    #[error("Link is not supported by schema {0}")]
+    UnsupportedLink(String),
+
+    #[error("Schema {0} is not supported")]
+    UnsupportedSchema(String),
+
     #[error("Transport type is not supported")]
     UnsupportedTransportType,
+
+    #[error(
+        "The RGB wallet is already open (hint: check that nothing else is using its directory)"
+    )]
+    WalletAlreadyOpen,
 
     #[error("The provided password is incorrect")]
     WrongPassword,
@@ -373,13 +426,24 @@ impl From<RgbLibError> for APIError {
             RgbLibError::BatchTransferNotFound { .. } => APIError::BatchTransferNotFound,
             RgbLibError::CannotEstimateFees => APIError::CannotEstimateFees,
             RgbLibError::CannotFailBatchTransfer => APIError::CannotFailBatchTransfer,
+            RgbLibError::CannotLinkToItself => APIError::CannotLinkToItself,
             RgbLibError::CannotProvideOutOfBandAck { details } => {
                 APIError::CannotProvideOutOfBandAck(details)
             }
             RgbLibError::CannotProvideOutOfBandConsignment { details } => {
                 APIError::CannotProvideOutOfBandConsignment(details)
             }
+            RgbLibError::CannotUseSchemaOnMainnet { asset_schema } => {
+                APIError::CannotUseSchemaOnMainnet(format!("{asset_schema}"))
+            }
+            RgbLibError::ConsignmentRejected { opouts } => {
+                APIError::ConsignmentRejected(opouts.join(", "))
+            }
             RgbLibError::EmptyFile { .. } => APIError::MediaFileEmpty,
+            RgbLibError::EvmChainIdMismatch { expected, actual } => {
+                APIError::EvmChainIdMismatch(expected, actual)
+            }
+            RgbLibError::ExpirationInvalid => APIError::InvalidExpiration,
             RgbLibError::FailedBdkSync { details } => APIError::FailedBdkSync(details),
             RgbLibError::FailedBroadcast { details } => APIError::FailedBroadcast(details),
             RgbLibError::FailedIssuance { details } => APIError::FailedIssuingAsset(details),
@@ -401,16 +465,27 @@ impl From<RgbLibError> for APIError {
             RgbLibError::InvalidAmountZero => APIError::InvalidAmount(s!("0")),
             RgbLibError::InvalidAssignment => APIError::InvalidAssignment,
             RgbLibError::InvalidAttachments { details } => APIError::InvalidAttachments(details),
+            RgbLibError::InvalidContractId { contract_id } => APIError::InvalidAssetID(contract_id),
             RgbLibError::InvalidDetails { details } => APIError::InvalidDetails(details),
             RgbLibError::InvalidElectrum { details } => APIError::InvalidIndexer(details),
             RgbLibError::InvalidEstimationBlocks => APIError::InvalidEstimationBlocks,
+            RgbLibError::InvalidEvmChain { details } => APIError::InvalidEvmChain(details),
+            RgbLibError::InvalidEvmContractAddress { details } => {
+                APIError::InvalidEvmContractAddress(details)
+            }
+            RgbLibError::InvalidEvmRpcUrl { details } => APIError::InvalidEvmRpcUrl(details),
             RgbLibError::InvalidExpiration => APIError::InvalidExpiration,
             RgbLibError::InvalidFeeRate { details } => APIError::InvalidFeeRate(details),
             RgbLibError::InvalidFilePath { .. } => APIError::MediaFileNotProvided,
             RgbLibError::InvalidIndexer { details } => APIError::InvalidIndexer(details),
             RgbLibError::InvalidInvoice { details } => APIError::InvalidInvoice(details),
+            RgbLibError::InvalidLinkedContract {
+                contract_id,
+                details,
+            } => APIError::InvalidLinkedContract(contract_id, details),
             RgbLibError::InvalidName { details } => APIError::InvalidName(details),
             RgbLibError::InvalidPrecision { details } => APIError::InvalidPrecision(details),
+            RgbLibError::InvalidPubkey { details } => APIError::InvalidRgbPubkey(details),
             RgbLibError::InvalidProxyProtocol { version } => {
                 APIError::InvalidProxyProtocol(version)
             }
@@ -420,6 +495,10 @@ impl From<RgbLibError> for APIError {
             RgbLibError::InvalidRecipientID => APIError::InvalidRecipientID,
             RgbLibError::InvalidRecipientMap => APIError::InvalidRecipientMap,
             RgbLibError::InvalidRecipientNetwork => APIError::InvalidRecipientNetwork,
+            RgbLibError::InvalidRejectList { details } => APIError::InvalidRejectList(details),
+            RgbLibError::InvalidRejectListUrl { details } => {
+                APIError::InvalidRejectListUrl(details)
+            }
             RgbLibError::InvalidTicker { details } => APIError::InvalidTicker(details),
             RgbLibError::InvalidTransportEndpoint { details } => {
                 APIError::InvalidTransportEndpoint(details)
@@ -427,9 +506,11 @@ impl From<RgbLibError> for APIError {
             RgbLibError::InvalidTransportEndpoints { details } => {
                 APIError::InvalidTransportEndpoints(details)
             }
+            RgbLibError::InvoiceExpired => APIError::InvoiceExpired,
             RgbLibError::MaxFeeExceeded { txid } => APIError::MaxFeeExceeded(txid),
             RgbLibError::MinFeeNotMet { txid } => APIError::MinFeeNotMet(txid),
             RgbLibError::Network { details } => APIError::Network(details),
+            RgbLibError::NoEvmRpcUrl { chain_id } => APIError::NoEvmRpcUrl(chain_id),
             RgbLibError::NoInflationAmounts => {
                 APIError::InvalidAmount(s!("inflation request with no amounts or zero amounts"))
             }
@@ -440,6 +521,9 @@ impl From<RgbLibError> for APIError {
             RgbLibError::OutputBelowDustLimit => APIError::OutputBelowDustLimit,
             RgbLibError::Proxy { details } => APIError::Network(format!("proxy err: {details}")),
             RgbLibError::RecipientIDAlreadyUsed => APIError::RecipientIDAlreadyUsed,
+            RgbLibError::RejectListService { details } => {
+                APIError::Network(format!("reject list service err: {details}"))
+            }
             RgbLibError::TooHighInflationAmounts => {
                 APIError::InvalidAmount(s!("inflation amount exceeds the max possible supply"))
             }
@@ -450,7 +534,17 @@ impl From<RgbLibError> for APIError {
                 APIError::UnsupportedInflation(format!("{asset_schema}"))
             }
             RgbLibError::UnsupportedLayer1 { layer_1 } => APIError::UnsupportedLayer1(layer_1),
+            RgbLibError::UnsupportedLink { asset_schema } => {
+                APIError::UnsupportedLink(format!("{asset_schema}"))
+            }
+            RgbLibError::UnsupportedSchema { asset_schema } => {
+                APIError::UnsupportedSchema(format!("{asset_schema}"))
+            }
+            RgbLibError::UnknownLinkedContract { contract_id } => {
+                APIError::UnknownLinkedContract(contract_id)
+            }
             RgbLibError::UnsupportedTransportType => APIError::UnsupportedTransportType,
+            RgbLibError::WalletAlreadyOpen { .. } => APIError::WalletAlreadyOpen,
             _ => {
                 tracing::debug!("Unexpected rgb-lib error: {error:?}");
                 APIError::Unexpected(format!("Unmapped rgb-lib error: {error:?}"))
@@ -474,6 +568,7 @@ impl APIError {
             | APIError::IO(_)
             | APIError::Unexpected(_) => StatusCode::INTERNAL_SERVER_ERROR,
             APIError::AnchorsRequired
+            | APIError::CannotLinkToItself
             | APIError::CannotProvideOutOfBandAck(_)
             | APIError::CannotProvideOutOfBandConsignment(_)
             | APIError::ConsignmentFileEmpty
@@ -496,6 +591,7 @@ impl APIError {
             | APIError::InvalidDescriptionHash(_)
             | APIError::InvalidDetails(_)
             | APIError::InvalidEstimationBlocks
+            | APIError::InvalidEvmChain(_)
             | APIError::InvalidExpiration
             | APIError::InvalidFeeRate(_)
             | APIError::InvalidInvoice(_)
@@ -515,6 +611,7 @@ impl APIError {
             | APIError::InvalidRecipientMap
             | APIError::InvalidRecipientNetwork
             | APIError::InvalidRequest(_)
+            | APIError::InvalidRgbPubkey(_)
             | APIError::InvalidSwap(_)
             | APIError::InvalidSwapString(_, _)
             | APIError::InvalidTicker(_)
@@ -522,6 +619,9 @@ impl APIError {
             | APIError::InvalidTransportEndpoint(_)
             | APIError::InvalidTransportEndpoints(_)
             | APIError::InvalidTxid(_)
+            | APIError::InvalidEvmContractAddress(_)
+            | APIError::InvalidRejectListUrl(_)
+            | APIError::InvoiceExpired
             | APIError::MediaFileEmpty
             | APIError::MediaFileNotProvided
             | APIError::MissingSwapPaymentPreimage
@@ -536,20 +636,26 @@ impl APIError {
             | APIError::CannotCloseChannel(_)
             | APIError::CannotEstimateFees
             | APIError::CannotFailBatchTransfer
+            | APIError::CannotUseSchemaOnMainnet(_)
             | APIError::ChangingState
+            | APIError::ConsignmentRejected(_)
             | APIError::DuplicatePayment(_)
+            | APIError::EvmChainIdMismatch(_, _)
             | APIError::FailedBdkSync(_)
             | APIError::FailedBroadcast(_)
             | APIError::FailedPeerConnection
             | APIError::InsufficientAssets
             | APIError::InsufficientCapacity(_)
             | APIError::InsufficientFunds(_)
+            | APIError::InvalidEvmRpcUrl(_)
             | APIError::InvalidIndexer(_)
+            | APIError::InvalidLinkedContract(_, _)
             | APIError::InvalidProxyProtocol(_)
             | APIError::LockedNode
             | APIError::MaxFeeExceeded(_)
             | APIError::MinFeeNotMet(_)
             | APIError::NoAvailableUtxos
+            | APIError::NoEvmRpcUrl(_)
             | APIError::NoRoute
             | APIError::NotInitialized
             | APIError::PaymentNotFound(_)
@@ -559,18 +665,22 @@ impl APIError {
             | APIError::UnknownChannelId
             | APIError::UnknownContractId
             | APIError::UnknownLNInvoice
+            | APIError::UnknownLinkedContract(_)
             | APIError::UnknownTemporaryChannelId
             | APIError::UnlockedNode
             | APIError::UnsupportedInflation(_)
             | APIError::UnsupportedLayer1(_)
-            | APIError::UnsupportedTransportType => StatusCode::FORBIDDEN,
+            | APIError::UnsupportedLink(_)
+            | APIError::UnsupportedSchema(_)
+            | APIError::UnsupportedTransportType
+            | APIError::WalletAlreadyOpen => StatusCode::FORBIDDEN,
             #[cfg(feature = "block-sync")]
             APIError::FailedBitcoindConnection(_) | APIError::NetworkMismatch(_, _) => {
                 StatusCode::FORBIDDEN
             }
-            APIError::Network(_) | APIError::NoValidTransportEndpoint => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            APIError::InvalidRejectList(_)
+            | APIError::Network(_)
+            | APIError::NoValidTransportEndpoint => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }
@@ -641,5 +751,99 @@ impl IntoResponse for AuthError {
             )
                 .into_response(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rgb_lib::AssetSchema;
+
+    use super::*;
+
+    // rgb-lib errors caused by the request are reported as client errors, not as unexpected ones
+    #[test]
+    fn rgb_lib_request_errors_are_client_errors() {
+        let errors = [
+            RgbLibError::InvalidLinkedContract {
+                contract_id: s!("contract"),
+                details: s!("details"),
+            },
+            RgbLibError::UnknownLinkedContract {
+                contract_id: s!("contract"),
+            },
+            RgbLibError::InvalidPubkey {
+                details: s!("details"),
+            },
+            RgbLibError::InvoiceExpired,
+            RgbLibError::InvalidExpiration,
+            RgbLibError::ExpirationInvalid,
+            RgbLibError::ConsignmentRejected {
+                opouts: vec![s!("opout")],
+            },
+            RgbLibError::WalletAlreadyOpen { path: s!("path") },
+            RgbLibError::InvalidRejectListUrl {
+                details: s!("details"),
+            },
+            RgbLibError::CannotUseSchemaOnMainnet {
+                asset_schema: AssetSchema::Ifa,
+            },
+            RgbLibError::InvalidEvmContractAddress {
+                details: s!("details"),
+            },
+        ];
+        for error in errors {
+            let name = format!("{error:?}");
+            let status = APIError::from(error).status_code();
+            assert!(status.is_client_error(), "{name} is reported as {status}");
+        }
+    }
+
+    // an invoice that expired and an expiration that can't be used are both wrong requests
+    #[test]
+    fn rgb_lib_expiration_errors_are_bad_requests() {
+        let errors = [
+            RgbLibError::InvoiceExpired,
+            RgbLibError::InvalidExpiration,
+            RgbLibError::ExpirationInvalid,
+        ];
+        for error in errors {
+            let name = format!("{error:?}");
+            let status = APIError::from(error).status_code();
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
+        }
+    }
+
+    // a reject list that can't be read, or that its source reports wrongly, is a failure of the
+    // service publishing it, not of the node
+    #[test]
+    fn rgb_lib_reject_list_errors_are_service_errors() {
+        let errors = [
+            RgbLibError::RejectListService {
+                details: s!("details"),
+            },
+            RgbLibError::InvalidRejectList {
+                details: s!("details"),
+            },
+        ];
+        for error in errors {
+            let name = format!("{error:?}");
+            let status = APIError::from(error).status_code();
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{name}");
+        }
+    }
+
+    // rgb-lib reports an invalid public key of its own (e.g. the one of a recipient) with the
+    // reason, which is not the error for an invalid LN node public key
+    #[test]
+    fn rgb_lib_invalid_pubkey() {
+        let error = APIError::from(RgbLibError::InvalidPubkey {
+            details: s!("missing recipient public key"),
+        });
+        assert_eq!(error.name(), "InvalidRgbPubkey");
+        assert_eq!(
+            error.to_string(),
+            "Invalid RGB public key: missing recipient public key"
+        );
+        assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
     }
 }
