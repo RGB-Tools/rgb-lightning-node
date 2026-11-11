@@ -84,12 +84,12 @@ async fn close_coop_standard() {
     )
     .await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(10),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -110,12 +110,12 @@ async fn close_coop_standard() {
     let peers = list_peers(node1_addr).await;
     assert!(!peers.iter().any(|p| p.pubkey == node2_pubkey));
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(690),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -124,12 +124,12 @@ async fn close_coop_standard() {
     refresh_transfers(node3_addr).await;
     refresh_transfers(node1_addr).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node2_addr,
         &asset_id,
         Assignment::Fungible(50),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;

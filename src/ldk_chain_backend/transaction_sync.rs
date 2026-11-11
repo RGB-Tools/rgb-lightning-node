@@ -6,7 +6,7 @@ use lightning::chain::{BestBlock, Confirm, Filter, WatchedOutput};
 use lightning::log_warn;
 use lightning::routing::utxo::{UtxoFuture, UtxoLookup, UtxoLookupError, UtxoResult};
 use lightning::util::logger::Logger;
-use rgb_lib::wallet::rust_only::IndexerProtocol as RgbLibIndexerProtocol;
+use rgb_lib::wallet::IndexerProtocol as RgbLibIndexerProtocol;
 use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::AtomicU32;
@@ -62,9 +62,11 @@ pub(crate) enum IndexerSyncClient {
     Esplora(EsploraSyncClient<Arc<FilesystemLogger>>),
 }
 
-// `check_indexer_url` only ever returns a protocol whose feature is enabled, so this is just a
-// safety net for the single-protocol builds
-#[cfg(not(all(feature = "electrum", feature = "esplora")))]
+// Error for the catch-all arms of the protocol matches below: the `Electrum` and `Esplora` arms
+// are behind their feature, so a catch-all is needed to cover `Bitcoind` and the protocol whose
+// feature is disabled. It is not expected to be hit, since the protocol LDK is given comes from
+// `check_indexer_url` without bitcoind credentials, which only detects electrum/esplora and only
+// the ones enabled in rgb-lib (the same features as this crate's).
 fn unsupported_protocol(protocol: RgbLibIndexerProtocol) -> io::Error {
     io::Error::other(format!("{protocol} support is not enabled"))
 }
@@ -108,7 +110,6 @@ impl IndexerClient {
                 );
                 IndexerBackend::Esplora(client)
             }
-            #[cfg(not(all(feature = "electrum", feature = "esplora")))]
             protocol => return Err(unsupported_protocol(protocol)),
         };
 
@@ -308,7 +309,6 @@ impl IndexerSyncClient {
             RgbLibIndexerProtocol::Esplora => {
                 Ok(Self::Esplora(EsploraSyncClient::new(server_url, logger)))
             }
-            #[cfg(not(all(feature = "electrum", feature = "esplora")))]
             protocol => Err(unsupported_protocol(protocol)),
         }
     }

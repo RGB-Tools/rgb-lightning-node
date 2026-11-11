@@ -48,12 +48,33 @@ async fn transaction_sync_roundtrip(test_dir_base: &str, ln_indexer_url: String)
         indexer_url: ln_indexer_url.clone(),
     };
 
-    let (node1_addr, _) =
-        start_node_with(&test_dir_node1, NODE1_PEER_PORT, false, ldk_chain_sync()).await;
-    let (node2_addr, _) =
-        start_node_with(&test_dir_node2, NODE2_PEER_PORT, false, ldk_chain_sync()).await;
-    let (node3_addr, _) =
-        start_node_with(&test_dir_node3, NODE3_PEER_PORT, false, ldk_chain_sync()).await;
+    let (node1_addr, _) = start_node_with(
+        &test_dir_node1,
+        NODE1_PEER_PORT,
+        false,
+        ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await;
+    let (node2_addr, _) = start_node_with(
+        &test_dir_node2,
+        NODE2_PEER_PORT,
+        false,
+        ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await;
+    let (node3_addr, _) = start_node_with(
+        &test_dir_node3,
+        NODE3_PEER_PORT,
+        false,
+        ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await;
 
     fund_and_create_utxos(node1_addr, None).await;
     fund_and_create_utxos(node2_addr, None).await;
@@ -66,12 +87,12 @@ async fn transaction_sync_roundtrip(test_dir_base: &str, ln_indexer_url: String)
     let node3_pubkey = node_info(node3_addr).await.pubkey;
 
     // give node2 some asset so it can fund the second channel
-    let recipient_id = rgb_invoice(node2_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node2_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(400),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -116,12 +137,33 @@ async fn transaction_sync_roundtrip(test_dir_base: &str, ln_indexer_url: String)
     // restart all nodes: they must sync to the chain tip via the indexer and re-establish their
     // channels
     shutdown(&[node1_addr, node2_addr, node3_addr]).await;
-    let (node1_addr, _) =
-        start_node_with(&test_dir_node1, NODE1_PEER_PORT, true, ldk_chain_sync()).await;
-    let (node2_addr, _) =
-        start_node_with(&test_dir_node2, NODE2_PEER_PORT, true, ldk_chain_sync()).await;
-    let (node3_addr, _) =
-        start_node_with(&test_dir_node3, NODE3_PEER_PORT, true, ldk_chain_sync()).await;
+    let (node1_addr, _) = start_node_with(
+        &test_dir_node1,
+        NODE1_PEER_PORT,
+        true,
+        ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await;
+    let (node2_addr, _) = start_node_with(
+        &test_dir_node2,
+        NODE2_PEER_PORT,
+        true,
+        ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await;
+    let (node3_addr, _) = start_node_with(
+        &test_dir_node3,
+        NODE3_PEER_PORT,
+        true,
+        ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await;
 
     wait_for_usable_channels(node1_addr, 1).await;
     wait_for_usable_channels(node2_addr, 2).await;

@@ -44,12 +44,12 @@ async fn multi_hop() {
     assert_eq!(node3_info.local_balance_sat, 0);
     assert_eq!(node3_info.num_peers, 0);
 
-    let recipient_id = rgb_invoice(node2_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node2_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(400),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -61,8 +61,6 @@ async fn multi_hop() {
 
     let push_msat = 3500000;
 
-    println!("setting MOCK_FEE");
-    *MOCK_FEE.lock().unwrap() = Some(3000);
     let channel_12 = open_channel(
         node1_addr,
         &node2_pubkey,
@@ -76,8 +74,6 @@ async fn multi_hop() {
     assert_eq!(asset_balance_spendable(node1_addr, &asset_id).await, 100);
     assert_eq!(asset_balance_spendable(node2_addr, &asset_id).await, 400);
 
-    println!("setting MOCK_FEE");
-    *MOCK_FEE.lock().unwrap() = Some(3000);
     let channel_23 = open_channel(
         node2_addr,
         &node3_pubkey,
@@ -146,6 +142,9 @@ async fn multi_hop() {
     assert_eq!(node3_info.num_usable_channels, 1);
     assert_eq!(node3_info.local_balance_sat, push_sat); // push
     assert_eq!(node3_info.num_peers, 1);
+
+    // node1 can only route to node3 once it has learned about the channel between node2 and node3
+    wait_for_network_channels(node1_addr, 2).await;
 
     let LNInvoiceResponse { invoice } =
         ln_invoice(node3_addr, None, Some(&asset_id), Some(50), 900).await;
@@ -274,12 +273,12 @@ async fn multi_hop() {
     wait_for_balance(node2_addr, &asset_id, 400).await;
     wait_for_balance(node3_addr, &asset_id, 50).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(200),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -288,12 +287,12 @@ async fn multi_hop() {
     refresh_transfers(node3_addr).await;
     refresh_transfers(node1_addr).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node2_addr,
         &asset_id,
         Assignment::Fungible(150),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -302,12 +301,12 @@ async fn multi_hop() {
     refresh_transfers(node3_addr).await;
     refresh_transfers(node2_addr).await;
 
-    let recipient_id = rgb_invoice(node2_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node2_addr, None, false).await;
     send_asset(
         node3_addr,
         &asset_id,
         Assignment::Fungible(375),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;

@@ -29,8 +29,7 @@ use lightning::onion_message::messenger::{
 };
 use lightning::rgb_utils::{
     get_rgb_channel_info_pending, is_channel_rgb, parse_rgb_payment_info, read_rgb_transfer_info,
-    update_rgb_channel_amount, write_rgb_channel_info, INDEXER_URL_FNAME, STATIC_BLINDING,
-    WALLET_MASTER_FINGERPRINT_FNAME,
+    register_rgb_wallet, update_rgb_channel_amount, write_rgb_channel_info, STATIC_BLINDING,
 };
 use lightning::routing::gossip;
 use lightning::routing::gossip::{NodeId, P2PGossipSync};
@@ -68,14 +67,16 @@ use rgb_lib::{
         ScriptBuf,
     },
     keys::WitnessVersion,
-    utils::{get_account_data, recipient_id_from_script_buf, script_buf_from_recipient_id},
+    no_wallet::{recipient_id_from_script_buf, script_buf_from_recipient_id},
     wallet::{
-        rust_only::{check_indexer_url, AssetColoringInfo, ColoringInfo},
-        DatabaseType, OnlineOptions, Recipient, SinglesigKeys, Wallet as RgbLibWallet, WalletData,
-        WitnessData,
+        check_indexer_url,
+        rust_only::{load_fascia, AssetColoringInfo, ColoringInfo},
+        utils::get_account_data,
+        BitcoindAuth, DatabaseType, EvmChain as RgbLibEvmChain, IndexerConfig, IndexerProtocol,
+        OnlineOptions, Recipient, SinglesigKeys, Wallet as RgbLibWallet, WalletData, WitnessData,
     },
-    AssetSchema, Assignment, BitcoinNetwork, ConsignmentExt, ContractId, Error as RgbLibError,
-    Fascia, FileContent, RgbTransfer, RgbTxid, WitnessOrd,
+    AssetSchema, Assignment, BitcoinNetwork, ConsignmentExt, ContractId, Encryption,
+    Error as RgbLibError, FileContent, RgbTransfer, RgbTxid, WitnessOrd,
 };
 use std::collections::HashMap;
 use std::convert::TryInto;
@@ -124,11 +125,39 @@ use crate::utils::{
 };
 use crate::FATAL_ERROR;
 
+/// The settings of the RGB wallet of the node, stored in `data_dir`
+pub(crate) fn rgb_wallet_data(data_dir: String, bitcoin_network: BitcoinNetwork) -> WalletData {
+    // IFA and BFA can't be used on mainnet
+    let supported_schemas = if bitcoin_network == BitcoinNetwork::Mainnet {
+        vec![AssetSchema::Nia, AssetSchema::Cfa, AssetSchema::Uda]
+    } else {
+        vec![
+            AssetSchema::Nia,
+            AssetSchema::Cfa,
+            AssetSchema::Uda,
+            AssetSchema::Ifa,
+            AssetSchema::Bfa,
+        ]
+    };
+    WalletData {
+        data_dir,
+        bitcoin_network,
+        database_type: DatabaseType::Sqlite,
+        max_allocations_per_utxo: 1,
+        supported_schemas,
+        allow_reckless_schemas: false,
+        address_reuse_vanilla: false,
+        address_reuse_colored_auto: false,
+    }
+}
+
 pub(crate) const FEE_RATE: u64 = 7;
 pub(crate) const UTXO_SIZE_SAT: u32 = 32000;
 pub(crate) const MIN_CHANNEL_CONFIRMATIONS: u8 = 6;
 const RGB_TRANSFER_CHAN_EXPIRATION_SECS: u64 = 86400;
 const VANILLA_SYNC_LOOKBACK: u32 = 20;
+/// Grace period for failed witness receive (in seconds)
+const FAILED_WITNESS_RECEIVE_GRACE_SECS: u32 = 7 * 24 * 60 * 60;
 
 // Test-only: while set, the node with this pubkey defers claiming incoming payments; handling of
 // the PaymentClaimable event is suspended until the gate is cleared
@@ -180,6 +209,19 @@ pub(crate) static LEAVE_COLORED_OPEN_UNFUNDED_ON_NODE: Mutex<Option<PublicKey>> 
 #[cfg(test)]
 pub(crate) static DIVERT_COLORED_FUNDING_ASSETS_ON_NODE: Mutex<Option<PublicKey>> =
     Mutex::new(None);
+
+// Test-only: the node with this pubkey, when initiating a colored channel, assigns to the funding
+// output an inflation right instead of the channel asset amount. Used to model a channel initiator
+// crafting a funding consignment that pays the acceptor something unable to fund a channel.
+#[cfg(test)]
+pub(crate) static FORCE_FUNDING_INFLATION_RIGHT_ON_NODE: Mutex<Option<PublicKey>> =
+    Mutex::new(None);
+
+// Test-only: the node with this pubkey, when initiating a colored channel, doesn't send the media
+// of the channel asset. Used to model a channel initiator withholding the media the acceptor needs
+// to accept the funding.
+#[cfg(test)]
+pub(crate) static WITHHOLD_FUNDING_MEDIA_ON_NODE: Mutex<Option<PublicKey>> = Mutex::new(None);
 
 // Test-only: whether the given override targets the node we are running as
 #[cfg(test)]
@@ -835,10 +877,19 @@ async fn handle_ldk_events(
                 let channel_rgb_amount = rgb_info.local_rgb_amount + rgb_info.remote_rgb_amount;
                 let asset_id = rgb_info.contract_id.to_string();
                 let assignment = match rgb_info.schema {
-                    AssetSchema::Nia | AssetSchema::Cfa | AssetSchema::Ifa => {
+                    AssetSchema::Nia | AssetSchema::Cfa | AssetSchema::Ifa | AssetSchema::Bfa => {
                         Assignment::Fungible(channel_rgb_amount)
                     }
                     AssetSchema::Uda => Assignment::NonFungible,
+                };
+                #[cfg(test)]
+                let assignment = if node_override_matches(
+                    &FORCE_FUNDING_INFLATION_RIGHT_ON_NODE,
+                    unlocked_state.channel_manager.get_our_node_id(),
+                ) {
+                    Assignment::InflationRight(channel_rgb_amount)
+                } else {
+                    assignment
                 };
 
                 let recipient_id =
@@ -853,7 +904,10 @@ async fn handle_ldk_events(
                             blinding: Some(STATIC_BLINDING),
                         }),
                         assignment,
-                        transport_endpoints: vec![]
+                        transport_endpoints: vec![],
+                        public_key: None,
+                        encryption: Encryption::Unsupported,
+                        expiration_timestamp: None,
                 }]};
 
                 // Test-only: seal a full channel's worth of assets to our own address at vout 1,
@@ -891,6 +945,9 @@ async fn handle_ldk_events(
                                 }),
                                 assignment: Assignment::Fungible(channel_rgb_amount),
                                 transport_endpoints: vec![],
+                                public_key: None,
+                                encryption: Encryption::Unsupported,
+                                expiration_timestamp: None,
                             },
                             Recipient {
                                 recipient_id: recipient_id.clone(),
@@ -900,6 +957,9 @@ async fn handle_ldk_events(
                                 }),
                                 assignment: Assignment::Fungible(1),
                                 transport_endpoints: vec![],
+                                public_key: None,
+                                encryption: Encryption::Unsupported,
+                                expiration_timestamp: None,
                             },
                         ]
                     };
@@ -913,10 +973,10 @@ async fn handle_ldk_events(
                         FEE_RATE,
                         MIN_CHANNEL_CONFIRMATIONS,
                         get_current_timestamp() + RGB_TRANSFER_CHAN_EXPIRATION_SECS,
+                        None,
                         false,
                     )?;
-                    let fascia_str = fs::read_to_string(&res.details.fascia_path).unwrap();
-                    let fascia: Fascia = serde_json::from_str(&fascia_str).unwrap();
+                    let fascia = load_fascia(Path::new(&res.details.fascia_path))?;
                     unlocked_state_copy.rgb_consume_fascia(fascia, None)?;
                     unlocked_state_copy.rgb_create_consignments(res.psbt.clone())?;
                     Ok((res.psbt, res.batch_transfer_idx))
@@ -1042,10 +1102,19 @@ async fn handle_ldk_events(
                     &temporary_channel_id,
                     &PathBuf::from(&static_state.ldk_data_dir),
                 );
+                #[cfg(test)]
+                let withhold_media = node_override_matches(
+                    &WITHHOLD_FUNDING_MEDIA_ON_NODE,
+                    unlocked_state.channel_manager.get_our_node_id(),
+                );
+                #[cfg(not(test))]
+                let withhold_media = false;
                 if rgb_info.counterparty_knows_asset {
                     tracing::info!(
                         "counterparty already knows asset {asset_id}, not sending its media"
                     );
+                } else if withhold_media {
+                    tracing::info!("withholding the media of asset {asset_id}");
                 } else {
                     let unlocked_state_copy = unlocked_state.clone();
                     let medias = match tokio::task::spawn_blocking(move || {
@@ -1929,6 +1998,7 @@ impl RgbOutputSpender {
                         get_current_timestamp() + RGB_TRANSFER_CHAN_EXPIRATION_SECS,
                         vec![],
                         0,
+                        Some(Encryption::Unsupported),
                     )
                     .map_err(|e| format!("cannot get a witness receive script: {e}"))?;
                 let script_pubkey = script_buf_from_recipient_id(receive_data.recipient_id.clone())
@@ -2091,13 +2161,31 @@ pub(crate) async fn start_ldk(
 
     // RGB setup
     let indexer_url = &unlock_request.indexer_url;
-    let indexer_protocol = check_indexer_url(indexer_url, bitcoin_network)?;
+    let bitcoind_auth: Option<BitcoindAuth> =
+        unlock_request.bitcoind_auth.clone().map(|a| a.into());
+    let indexer_protocol = check_indexer_url(indexer_url, bitcoind_auth.as_ref(), bitcoin_network)?;
     tracing::info!(
         "Connected to an indexer with the {} protocol",
         indexer_protocol
     );
-    let storage_dir_path = app_state.static_state.storage_dir_path.clone();
-    fs::write(storage_dir_path.join(INDEXER_URL_FNAME), indexer_url).expect("able to write");
+    let indexer_config = match (indexer_protocol.clone(), bitcoind_auth) {
+        (IndexerProtocol::Bitcoind, Some(auth)) => IndexerConfig::Bitcoind {
+            url: indexer_url.to_string(),
+            auth,
+        },
+        (IndexerProtocol::Electrum, _) => IndexerConfig::Electrum {
+            url: indexer_url.to_string(),
+        },
+        (IndexerProtocol::Esplora, _) => IndexerConfig::Esplora {
+            url: indexer_url.to_string(),
+        },
+        (IndexerProtocol::Bitcoind, None) => unreachable!("bitcoind is only detected with auth"),
+    };
+    let evm_chains: HashMap<u64, RgbLibEvmChain> = unlock_request
+        .evm_chains
+        .iter()
+        .map(|(chain_id, chain)| (*chain_id, chain.clone().into()))
+        .collect();
 
     // Initialize the chain backend for the requested sync mode
     let handle = tokio::runtime::Handle::current();
@@ -2169,11 +2257,12 @@ pub(crate) async fn start_ldk(
         } => {
             // LDK can sync against a different indexer than the RGB wallet, but when the two
             // match the URL has already been checked above
-            let ln_indexer_protocol = if ln_indexer_url == indexer_url {
-                indexer_protocol.clone()
-            } else {
-                check_indexer_url(ln_indexer_url, bitcoin_network)?
-            };
+            let ln_indexer_protocol =
+                if ln_indexer_url == indexer_url && indexer_protocol != IndexerProtocol::Bitcoind {
+                    indexer_protocol.clone()
+                } else {
+                    check_indexer_url(ln_indexer_url, None, bitcoin_network)?
+                };
             let indexer_client = Arc::new(
                 IndexerClient::new(
                     ln_indexer_url.to_string(),
@@ -2372,43 +2461,40 @@ pub(crate) async fn start_ldk(
         mnemonic: Some(mnemonic.to_string()),
         witness_version,
     };
-    let mut rgb_wallet = tokio::task::spawn_blocking(move || {
-        RgbLibWallet::new(
-            WalletData {
-                data_dir,
-                bitcoin_network,
-                database_type: DatabaseType::Sqlite,
-                max_allocations_per_utxo: 1,
-                supported_schemas: vec![
-                    AssetSchema::Nia,
-                    AssetSchema::Cfa,
-                    AssetSchema::Uda,
-                    AssetSchema::Ifa,
-                ],
-            },
-            keys,
-        )
-        .expect("valid rgb-lib wallet")
+    // going online makes blocking requests (e.g. to check the EVM RPC endpoints), so it can't run
+    // in the async context
+    let wallet_data = rgb_wallet_data(data_dir, bitcoin_network);
+    // as rgb-lib does, the EVM chains are ignored (neither checked nor used) if the wallet doesn't
+    // support bridged assets, which are the only ones needing them
+    let evm_chains_used = wallet_data.supported_schemas.contains(&AssetSchema::Bfa);
+    if !evm_chains_used && !evm_chains.is_empty() {
+        tracing::warn!("Ignoring the EVM chains, as bridged assets aren't supported on {network}");
+    }
+    let (rgb_wallet, rgb_online) = tokio::task::spawn_blocking(move || {
+        let mut rgb_wallet = RgbLibWallet::new(wallet_data, keys).expect("valid rgb-lib wallet");
+        let rgb_online = rgb_wallet.go_online(OnlineOptions {
+            indexer_config,
+            skip_consistency_check: false,
+            vanilla_sync_lookback: VANILLA_SYNC_LOOKBACK,
+            failed_witness_receive_grace_secs: FAILED_WITNESS_RECEIVE_GRACE_SECS,
+            proxy_auth_keys: HashMap::new(),
+            evm_chains,
+        });
+        (rgb_wallet, rgb_online)
     })
     .await
     .unwrap();
-    let rgb_online = rgb_wallet.go_online(OnlineOptions {
-        indexer_url: indexer_url.to_string(),
-        skip_consistency_check: false,
-        vanilla_sync_lookback: VANILLA_SYNC_LOOKBACK,
-    })?;
-    fs::write(
-        static_state
-            .storage_dir_path
-            .join(WALLET_MASTER_FINGERPRINT_FNAME),
-        master_fingerprint.to_string(),
-    )
-    .expect("able to write");
+    let rgb_online = rgb_online?;
 
     let rgb_wallet_wrapper = Arc::new(RgbLibWalletWrapper::new(
         Arc::new(Mutex::new(rgb_wallet)),
         rgb_online,
     ));
+    // rgb-lib allows a single open instance of a wallet, so LDK uses this one, which it needs from
+    // here on (nothing makes LDK operate a channel before) and until LDK is stopped. LDK needs it
+    // while holding its own locks, so the wallet lock must never be held while calling LDK (the
+    // wrapper only holds it for the duration of each wallet call)
+    register_rgb_wallet(&ldk_data_dir_path, &rgb_wallet_wrapper.wallet, rgb_online);
 
     // Initialize the OutputSweeper.
     let txes = Arc::new(Mutex::new(disk::read_output_spender_txes(
@@ -3029,4 +3115,59 @@ pub(crate) async fn stop_ldk(app_state: Arc<AppState>) {
     }
 
     tracing::info!("Stopped LDK");
+}
+
+#[cfg(test)]
+mod tests {
+    use rgb_lib::keys::generate_keys;
+    use rgb_lib::wallet::RgbWalletOpsOffline;
+
+    use super::*;
+
+    fn new_rgb_wallet(
+        test_name: &str,
+        bitcoin_network: BitcoinNetwork,
+    ) -> Result<RgbLibWallet, RgbLibError> {
+        let data_dir = PathBuf::from(format!("tmp/rgb_wallet_data/{test_name}"));
+        let _ = fs::remove_dir_all(&data_dir);
+        fs::create_dir_all(&data_dir).unwrap();
+        let keys = generate_keys(bitcoin_network, WitnessVersion::Taproot);
+        RgbLibWallet::new(
+            rgb_wallet_data(data_dir.to_string_lossy().to_string(), bitcoin_network),
+            SinglesigKeys {
+                account_xpub_vanilla: keys.account_xpub_vanilla,
+                account_xpub_colored: keys.account_xpub_colored,
+                vanilla_keychain: None,
+                master_fingerprint: keys.master_fingerprint,
+                mnemonic: Some(keys.mnemonic),
+                witness_version: keys.witness_version,
+            },
+        )
+    }
+
+    // IFA and BFA can't be used on mainnet, so a mainnet node must not have its wallet support
+    // them (allow_reckless_schemas stays false), else it can't even create the wallet
+    #[test]
+    fn rgb_wallet_mainnet() {
+        let wallet = new_rgb_wallet("mainnet", BitcoinNetwork::Mainnet).unwrap();
+        assert_eq!(
+            wallet.get_wallet_data().supported_schemas,
+            vec![AssetSchema::Nia, AssetSchema::Cfa, AssetSchema::Uda]
+        );
+    }
+
+    #[test]
+    fn rgb_wallet_regtest() {
+        let wallet = new_rgb_wallet("regtest", BitcoinNetwork::Regtest).unwrap();
+        assert_eq!(
+            wallet.get_wallet_data().supported_schemas,
+            vec![
+                AssetSchema::Nia,
+                AssetSchema::Cfa,
+                AssetSchema::Uda,
+                AssetSchema::Ifa,
+                AssetSchema::Bfa,
+            ]
+        );
+    }
 }

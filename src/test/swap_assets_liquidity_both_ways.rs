@@ -279,12 +279,12 @@ async fn swap_assets_liquidity_both_ways() {
     wait_for_balance(taker_addr, &asset_id_2, 0).await;
 
     println!("\nspend assets");
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         maker_addr,
         &asset_id_1,
         Assignment::Fungible(300),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -293,12 +293,12 @@ async fn swap_assets_liquidity_both_ways() {
     refresh_transfers(node3_addr).await;
     refresh_transfers(maker_addr).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         maker_addr,
         &asset_id_2,
         Assignment::Fungible(900),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -307,12 +307,12 @@ async fn swap_assets_liquidity_both_ways() {
     refresh_transfers(node3_addr).await;
     refresh_transfers(maker_addr).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         taker_addr,
         &asset_id_1,
         Assignment::Fungible(500),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;

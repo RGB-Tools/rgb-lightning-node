@@ -25,6 +25,7 @@ use lightning_invoice::Bolt11Invoice;
 use lightning_transaction_sync::ElectrumSyncClient;
 use once_cell::sync::Lazy;
 use reqwest::Response;
+use rgb_lib::wallet::Invoice;
 use rgb_lib::BitcoinNetwork;
 use std::collections::HashMap;
 use std::fs::File;
@@ -33,9 +34,10 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::str::FromStr;
-#[cfg(all(feature = "esplora", feature = "transaction-sync"))]
-use std::sync::atomic::AtomicBool;
-use std::sync::{atomic::Ordering, Mutex, Once, RwLock};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex, Once, RwLock,
+};
 use time::OffsetDateTime;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
@@ -47,24 +49,26 @@ use crate::disk::LDK_LOGS_FILE;
 use crate::error::APIErrorResponse;
 use crate::ldk::{
     DEFER_PAYMENT_CLAIMABLE_ON_NODE, DIVERT_COLORED_FUNDING_ASSETS_ON_NODE, FEE_RATE,
-    FORCE_PUSH_ASSET_AMOUNT_ON_NODE, HELD_PAYMENT_CLAIMABLE_COUNT, HOLD_PAYMENT_CLAIMABLE_ON_NODE,
-    IGNORE_INBOUND_CHANNELS_ON_NODE, INJECT_FAKE_CONSIGNMENT_ON_VANILLA_OPEN_ON_NODE,
-    LEAVE_COLORED_OPEN_UNFUNDED_ON_NODE, PAYMENT_CLAIMABLE_DEFERRED,
+    FORCE_FUNDING_INFLATION_RIGHT_ON_NODE, FORCE_PUSH_ASSET_AMOUNT_ON_NODE,
+    HELD_PAYMENT_CLAIMABLE_COUNT, HOLD_PAYMENT_CLAIMABLE_ON_NODE, IGNORE_INBOUND_CHANNELS_ON_NODE,
+    INJECT_FAKE_CONSIGNMENT_ON_VANILLA_OPEN_ON_NODE, LEAVE_COLORED_OPEN_UNFUNDED_ON_NODE,
+    PAYMENT_CLAIMABLE_DEFERRED, WITHHOLD_FUNDING_MEDIA_ON_NODE,
 };
 use crate::routes::{
     AddressResponse, AssetBalanceRequest, AssetBalanceResponse, AssetCFA, AssetFilter, AssetIFA,
-    AssetNIA, AssetUDA, Assignment, BackupRequest, BtcBalanceRequest, BtcBalanceResponse,
-    ChangePasswordRequest, Channel, CloseChannelRequest, ConnectPeerRequest, CreateUtxosRequest,
-    DecodeLNInvoiceRequest, DecodeLNInvoiceResponse, DecodeRGBInvoiceRequest,
-    DecodeRGBInvoiceResponse, DecodeSwapstringRequest, DecodeSwapstringResponse,
-    DisconnectPeerRequest, EmptyResponse, FailTransfersRequest, FailTransfersResponse,
-    GetAssetMediaRequest, GetAssetMediaResponse, GetChannelIdRequest, GetChannelIdResponse,
-    GetConsignmentRequest, GetConsignmentResponse, GetPaymentRequest, GetPaymentResponse,
-    GetSwapRequest, GetSwapResponse, HTLCStatus, InflateRequest, InflateResponse, InitRequest,
-    InitResponse, InvoiceStatus, InvoiceStatusRequest, InvoiceStatusResponse, IssueAssetCFARequest,
-    IssueAssetCFAResponse, IssueAssetIFARequest, IssueAssetIFAResponse, IssueAssetNIARequest,
-    IssueAssetNIAResponse, IssueAssetUDARequest, IssueAssetUDAResponse, KeysendRequest,
-    KeysendResponse, LNInvoiceRequest, LNInvoiceResponse, LdkChainSync, ListAssetsRequest,
+    AssetMetadataRequest, AssetMetadataResponse, AssetNIA, AssetUDA, Assignment, BackupRequest,
+    BitcoindAuth, BtcBalanceRequest, BtcBalanceResponse, ChangePasswordRequest, Channel,
+    CloseChannelRequest, ConnectPeerRequest, CreateUtxosRequest, DecodeLNInvoiceRequest,
+    DecodeLNInvoiceResponse, DecodeRGBInvoiceRequest, DecodeRGBInvoiceResponse,
+    DecodeSwapstringRequest, DecodeSwapstringResponse, DisconnectPeerRequest, EmptyResponse,
+    EvmChain, FailTransfersRequest, FailTransfersResponse, GetAssetMediaRequest,
+    GetAssetMediaResponse, GetChannelIdRequest, GetChannelIdResponse, GetConsignmentRequest,
+    GetConsignmentResponse, GetPaymentRequest, GetPaymentResponse, GetSwapRequest, GetSwapResponse,
+    HTLCStatus, InflateRequest, InflateResponse, InitRequest, InitResponse, InvoiceStatus,
+    InvoiceStatusRequest, InvoiceStatusResponse, IssueAssetCFARequest, IssueAssetCFAResponse,
+    IssueAssetIFARequest, IssueAssetIFAResponse, IssueAssetNIARequest, IssueAssetNIAResponse,
+    IssueAssetUDARequest, IssueAssetUDAResponse, KeysendRequest, KeysendResponse, LNInvoiceRequest,
+    LNInvoiceResponse, LdkChainSync, LinkRequest, LinkResponse, ListAssetsRequest,
     ListAssetsResponse, ListChannelsResponse, ListPaymentsResponse, ListPeersResponse,
     ListSwapsResponse, ListTransactionsRequest, ListTransactionsResponse, ListTransfersRequest,
     ListTransfersResponse, ListUnspentsRequest, ListUnspentsResponse, MakerExecuteRequest,
@@ -76,6 +80,8 @@ use crate::routes::{
     SendRgbResponse, Swap, SwapStatus, TakerRequest, Transaction, Transfer, TransferStatus,
     UnlockRequest, Unspent, WitnessData,
 };
+#[cfg(feature = "bitcoind")]
+use crate::routes::{CheckIndexerUrlRequest, CheckIndexerUrlResponse, IndexerProtocol};
 use crate::utils::{hex_str, hex_str_to_vec, ELECTRUM_URL_REGTEST, LDK_DIR, PROXY_ENDPOINT_LOCAL};
 
 use super::*;
@@ -83,6 +89,8 @@ use super::*;
 // only the transaction-sync tests point a node at esplora
 #[cfg(all(feature = "esplora", feature = "transaction-sync"))]
 const ESPLORA_URL_REGTEST: &str = "http://127.0.0.1:3002";
+#[cfg(feature = "bitcoind")]
+const BITCOIND_URL_REGTEST: &str = "http://127.0.0.1:18443";
 const NODE1_PEER_PORT: u16 = 9801;
 const NODE2_PEER_PORT: u16 = 9802;
 const NODE3_PEER_PORT: u16 = 9803;
@@ -368,6 +376,8 @@ async fn start_node(
         node_peer_port,
         keep_node_dir,
         default_ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
     )
     .await
 }
@@ -377,6 +387,8 @@ async fn start_node_with(
     node_peer_port: u16,
     keep_node_dir: bool,
     ldk_chain_sync: LdkChainSync,
+    indexer_url: String,
+    bitcoind_auth: Option<BitcoindAuth>,
 ) -> (SocketAddr, String) {
     println!("starting node with peer port {node_peer_port}");
     let node_address = start_daemon(node_test_dir, node_peer_port, None, keep_node_dir).await;
@@ -387,10 +399,32 @@ async fn start_node_with(
         init(node_address, &password, None).await;
     }
 
-    unlock_with(node_address, &password, ldk_chain_sync).await;
+    unlock_with(
+        node_address,
+        &password,
+        ldk_chain_sync,
+        indexer_url,
+        bitcoind_auth,
+    )
+    .await;
 
     println!("node on peer port {node_peer_port} started with address {node_address:?}");
     (node_address, password)
+}
+
+#[cfg(feature = "bitcoind")]
+// start a node whose RGB wallet uses the regtest bitcoind as indexer
+async fn start_node_bitcoind(node_test_dir: &str, node_peer_port: u16) -> SocketAddr {
+    start_node_with(
+        node_test_dir,
+        node_peer_port,
+        false,
+        default_ldk_chain_sync(),
+        BITCOIND_URL_REGTEST.to_string(),
+        Some(bitcoind_auth_regtest()),
+    )
+    .await
+    .0
 }
 
 async fn address(node_address: SocketAddr) -> String {
@@ -436,6 +470,24 @@ async fn asset_balance_spendable(node_address: SocketAddr, asset_id: &str) -> u6
     asset_balance(node_address, asset_id).await.spendable
 }
 
+async fn asset_metadata(node_address: SocketAddr, asset_id: &str) -> AssetMetadataResponse {
+    println!("getting metadata for asset {asset_id} on node {node_address}");
+    let payload = AssetMetadataRequest {
+        asset_id: asset_id.to_string(),
+    };
+    let res = reqwest::Client::new()
+        .post(format!("http://{node_address}/assetmetadata"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap();
+    check_response_is_ok(res)
+        .await
+        .json::<AssetMetadataResponse>()
+        .await
+        .unwrap()
+}
+
 async fn backup(node_address: SocketAddr, backup_path: &str, password: &str) {
     println!("performing backup for node {node_address} on {backup_path}");
     let payload = BackupRequest {
@@ -453,6 +505,14 @@ async fn backup(node_address: SocketAddr, backup_path: &str, password: &str) {
         .json::<EmptyResponse>()
         .await
         .unwrap();
+}
+
+#[cfg(feature = "bitcoind")]
+fn bitcoind_auth_regtest() -> BitcoindAuth {
+    BitcoindAuth::UserPass {
+        username: s!("user"),
+        password: s!("password"),
+    }
 }
 
 async fn btc_balance(node_address: SocketAddr) -> BtcBalanceResponse {
@@ -488,6 +548,24 @@ async fn change_password(node_address: SocketAddr, old_password: &str, new_passw
         .json::<EmptyResponse>()
         .await
         .unwrap();
+}
+
+#[cfg(feature = "bitcoind")]
+async fn check_indexer_url_res(
+    node_address: SocketAddr,
+    indexer_url: &str,
+    bitcoind_auth: Option<BitcoindAuth>,
+) -> Response {
+    let payload = CheckIndexerUrlRequest {
+        indexer_url: indexer_url.to_string(),
+        bitcoind_auth,
+    };
+    reqwest::Client::new()
+        .post(format!("http://{node_address}/checkindexerurl"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn check_payment_status(
@@ -860,14 +938,37 @@ async fn issue_asset_cfa(node_address: SocketAddr, file_path: Option<&str>) -> A
 }
 
 async fn issue_asset_ifa(node_address: SocketAddr) -> AssetIFA {
-    println!("issuing IFA asset on node {node_address}");
+    issue_asset_ifa_with(node_address, false, None).await
+}
+
+async fn issue_asset_ifa_with(
+    node_address: SocketAddr,
+    link_right: bool,
+    linked_from_contract: Option<String>,
+) -> AssetIFA {
+    let res = issue_asset_ifa_res(node_address, link_right, linked_from_contract).await;
+    check_response_is_ok(res)
+        .await
+        .json::<IssueAssetIFAResponse>()
+        .await
+        .unwrap()
+        .asset
+}
+
+async fn issue_asset_ifa_with_reject_list(
+    node_address: SocketAddr,
+    list_addr: SocketAddr,
+) -> String {
     let payload = IssueAssetIFARequest {
         amounts: vec![ISSUE_AMT],
         inflation_amounts: vec![2000],
         ticker: s!("USDT"),
         name: s!("Tether"),
         precision: 0,
-        reject_list_url: None,
+        reject_list_url: Some(format!("http://{list_addr}/reject_list")),
+        link_right: false,
+        linked_from_contract: None,
+        skip_contract_checks: false,
     };
     let res = reqwest::Client::new()
         .post(format!("http://{node_address}/issueassetifa"))
@@ -881,6 +982,32 @@ async fn issue_asset_ifa(node_address: SocketAddr) -> AssetIFA {
         .await
         .unwrap()
         .asset
+        .asset_id
+}
+
+async fn issue_asset_ifa_res(
+    node_address: SocketAddr,
+    link_right: bool,
+    linked_from_contract: Option<String>,
+) -> Response {
+    println!("issuing IFA asset on node {node_address}");
+    let payload = IssueAssetIFARequest {
+        amounts: vec![ISSUE_AMT],
+        inflation_amounts: vec![2000],
+        ticker: s!("USDT"),
+        name: s!("Tether"),
+        precision: 0,
+        reject_list_url: None,
+        link_right,
+        linked_from_contract,
+        skip_contract_checks: false,
+    };
+    reqwest::Client::new()
+        .post(format!("http://{node_address}/issueassetifa"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn issue_asset_nia(node_address: SocketAddr) -> AssetNIA {
@@ -1056,6 +1183,132 @@ fn ldk_log_lines(node_test_dir: &str) -> Vec<String> {
         return vec![];
     };
     BufReader::new(file).lines().map_while(Result::ok).collect()
+}
+
+/// Serve the router, returning its address.
+///
+/// The server gets its own thread and runtime: a node blocks a worker of the runtime it runs on
+/// while it makes some requests (e.g. the acceptor of a channel reading the reject list), which in
+/// tests is the single-worker one of the test, so a server spawned there would be starved and the
+/// node's request would fail instead.
+fn serve_on_own_thread(router: axum::Router) -> SocketAddr {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                axum::serve(listener, router).await.unwrap()
+            })
+    });
+    addr
+}
+
+/// Serve a fake EVM JSON-RPC endpoint for the chain with the given ID, answering what going online
+/// checks (the chain ID and the state as of the latest finalized block) while `up` is set and
+/// failing every request otherwise, returning its URL.
+fn serve_evm_rpc(chain_id: u64, up: Arc<AtomicBool>) -> String {
+    let router = axum::Router::new().route(
+        "/",
+        axum::routing::post(move |axum::Json(req): axum::Json<serde_json::Value>| {
+            let up = up.clone();
+            async move {
+                if !up.load(Ordering::SeqCst) {
+                    return Err(axum::http::StatusCode::SERVICE_UNAVAILABLE);
+                }
+                let result = match req["method"].as_str() {
+                    Some("eth_chainId") => serde_json::json!(format!("{chain_id:#x}")),
+                    Some("eth_getBlockByNumber") => serde_json::json!({ "number": "0x10" }),
+                    Some("eth_call") => serde_json::json!("0x"),
+                    _ => return Err(axum::http::StatusCode::BAD_REQUEST),
+                };
+                Ok(axum::Json(
+                    serde_json::json!({ "jsonrpc": "2.0", "id": req["id"], "result": result }),
+                ))
+            }
+        }),
+    );
+    format!("http://{}", serve_on_own_thread(router))
+}
+
+/// Open a channel from node1 to node2 funded with the given asset, which node2 is expected to
+/// refuse, waiting for node1 to discard it.
+async fn open_refused_channel(node1_addr: SocketAddr, node2_addr: SocketAddr, asset_id: &str) {
+    let node2_pubkey = node_info(node2_addr).await.pubkey;
+    open_channel_raw(
+        node1_addr,
+        &node2_pubkey,
+        Some(NODE2_PEER_PORT),
+        Some(100_000),
+        None,
+        Some(100),
+        Some(asset_id),
+        None,
+        None,
+        None,
+        None,
+        true,
+        true,
+    )
+    .await
+    .unwrap();
+
+    // node2 rejects the funding, so node1's pending channel is discarded
+    let t_0 = OffsetDateTime::now_utc();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        if list_channels(node1_addr).await.is_empty() {
+            break;
+        }
+        if (OffsetDateTime::now_utc() - t_0).as_seconds_f32() > 30.0 {
+            panic!("initiator channel was not discarded");
+        }
+    }
+
+    node_info(node2_addr).await;
+    assert!(list_channels(node2_addr).await.is_empty());
+}
+
+/// The lines of the rgb-lib log of the wallet of the node in the given directory
+fn rgb_lib_log_lines(node_test_dir: &str) -> Vec<String> {
+    // the wallet directory, named after the wallet fingerprint, is the one holding the log
+    let log_path = std::fs::read_dir(node_test_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("log"))
+        .find(|log_path| log_path.is_file())
+        .unwrap();
+    let file = File::open(log_path).unwrap();
+    BufReader::new(file).lines().map_while(Result::ok).collect()
+}
+
+async fn link(node_address: SocketAddr, asset_id: &str, linked_to_contract: &str) {
+    let res = link_res(node_address, asset_id, linked_to_contract).await;
+    check_response_is_ok(res)
+        .await
+        .json::<LinkResponse>()
+        .await
+        .unwrap();
+}
+
+async fn link_res(node_address: SocketAddr, asset_id: &str, linked_to_contract: &str) -> Response {
+    println!("linking asset {asset_id} to contract {linked_to_contract}");
+    let payload = LinkRequest {
+        asset_id: asset_id.to_string(),
+        linked_to_contract: linked_to_contract.to_string(),
+        fee_rate: FEE_RATE,
+        min_confirmations: 1,
+        skip_contract_checks: false,
+    };
+    reqwest::Client::new()
+        .post(format!("http://{node_address}/link"))
+        .json(&payload)
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn list_assets(node_address: SocketAddr) -> ListAssetsResponse {
@@ -1813,6 +2066,7 @@ async fn rgb_invoice_raw(
         expiration_timestamp: OffsetDateTime::now_utc().unix_timestamp() as u64 + DURATION_SECONDS,
         witness,
         transport_endpoints,
+        encryption: None,
     };
     let res = reqwest::Client::new()
         .post(format!("http://{node_address}/rgbinvoice"))
@@ -1827,24 +2081,48 @@ async fn rgb_invoice_raw(
         .unwrap()
 }
 
+/// Build a [`Recipient`] for a recipient ID generated via one of the `rgb_invoice*` helpers
+/// Build a [`Recipient`] paying the given RGB invoice, taking the recipient's public key and
+/// encryption preference from it
+fn recipient(
+    invoice: &RgbInvoiceResponse,
+    witness_data: Option<WitnessData>,
+    assignment: Assignment,
+    transport_endpoints: Vec<String>,
+) -> Recipient {
+    let invoice_data = Invoice::new(invoice.invoice.clone())
+        .unwrap()
+        .invoice_data();
+    Recipient {
+        recipient_id: invoice.recipient_id.clone(),
+        witness_data,
+        assignment,
+        transport_endpoints,
+        public_key: invoice_data.public_key,
+        encryption: invoice_data.encryption.into(),
+        expiration_timestamp: invoice_data.expiration_timestamp,
+    }
+}
+
 async fn send_asset(
     node_address: SocketAddr,
     asset_id: &str,
     assignment: Assignment,
-    recipient_id: String,
+    invoice: &RgbInvoiceResponse,
     witness_data: Option<WitnessData>,
 ) {
     println!(
-        "sending on-chain {assignment:?} of asset {asset_id} from node {node_address} to {recipient_id}"
+        "sending on-chain {assignment:?} of asset {asset_id} from node {node_address} to {}",
+        invoice.recipient_id
     );
     let recipient_map = HashMap::from([(
         asset_id.to_string(),
-        vec![Recipient {
-            recipient_id,
+        vec![recipient(
+            invoice,
             witness_data,
             assignment,
-            transport_endpoints: vec![PROXY_ENDPOINT_LOCAL.to_string()],
-        }],
+            vec![PROXY_ENDPOINT_LOCAL.to_string()],
+        )],
     )]);
     send_assets(node_address, recipient_map, true).await;
 }
@@ -1863,6 +2141,7 @@ async fn send_assets(
         fee_rate: FEE_RATE,
         min_confirmations: 1,
         expiration_timestamp: OffsetDateTime::now_utc().unix_timestamp() as u64 + DURATION_SECONDS,
+        sender_transport_endpoint: Some(PROXY_ENDPOINT_LOCAL.to_string()),
         recipient_map,
     };
     let res = reqwest::Client::new()
@@ -2038,30 +2317,52 @@ fn default_ldk_chain_sync() -> LdkChainSync {
 }
 
 fn unlock_req(password: &str) -> UnlockRequest {
-    unlock_req_with(password, default_ldk_chain_sync())
+    unlock_req_with(
+        password,
+        default_ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
 }
 
-fn unlock_req_with(password: &str, ldk_chain_sync: LdkChainSync) -> UnlockRequest {
+// `indexer_url` and `bitcoind_auth` select the indexer used by the RGB wallet
+fn unlock_req_with(
+    password: &str,
+    ldk_chain_sync: LdkChainSync,
+    indexer_url: String,
+    bitcoind_auth: Option<BitcoindAuth>,
+) -> UnlockRequest {
     UnlockRequest {
         password: password.to_string(),
         ldk_chain_sync,
-        indexer_url: ELECTRUM_URL_REGTEST.to_string(),
+        indexer_url,
+        bitcoind_auth,
+        evm_chains: HashMap::new(),
         announce_addresses: vec![],
         announce_alias: Some(s!("RLN_alias")),
     }
 }
 
 async fn unlock_res(node_address: SocketAddr, password: &str) -> Response {
-    unlock_res_with(node_address, password, default_ldk_chain_sync()).await
+    unlock_res_with(
+        node_address,
+        password,
+        default_ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await
 }
 
 async fn unlock_res_with(
     node_address: SocketAddr,
     password: &str,
     ldk_chain_sync: LdkChainSync,
+    indexer_url: String,
+    bitcoind_auth: Option<BitcoindAuth>,
 ) -> Response {
     println!("unlocking node {node_address}");
-    let payload = unlock_req_with(password, ldk_chain_sync);
+    let payload = unlock_req_with(password, ldk_chain_sync, indexer_url, bitcoind_auth);
     reqwest::Client::new()
         .post(format!("http://{node_address}/unlock"))
         .json(&payload)
@@ -2087,12 +2388,31 @@ fn tx_output_sats(txid: &str) -> Vec<u64> {
 }
 
 async fn unlock(node_address: SocketAddr, password: &str) {
-    unlock_with(node_address, password, default_ldk_chain_sync()).await
+    unlock_with(
+        node_address,
+        password,
+        default_ldk_chain_sync(),
+        ELECTRUM_URL_REGTEST.to_string(),
+        None,
+    )
+    .await
 }
 
-async fn unlock_with(node_address: SocketAddr, password: &str, ldk_chain_sync: LdkChainSync) {
-    println!("unlocking node {node_address}");
-    let res = unlock_res_with(node_address, password, ldk_chain_sync).await;
+async fn unlock_with(
+    node_address: SocketAddr,
+    password: &str,
+    ldk_chain_sync: LdkChainSync,
+    indexer_url: String,
+    bitcoind_auth: Option<BitcoindAuth>,
+) {
+    let res = unlock_res_with(
+        node_address,
+        password,
+        ldk_chain_sync,
+        indexer_url,
+        bitcoind_auth,
+    )
+    .await;
     check_response_is_ok(res)
         .await
         .json::<EmptyResponse>()
@@ -2167,6 +2487,29 @@ async fn wait_for_usable_channels(node_address: SocketAddr, expected_num_usable_
             );
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+}
+
+// a payment routed through a channel between other nodes needs that channel in the payer's network
+// graph, which the payer only learns via gossip some time after the channel has become ready
+async fn wait_for_network_channels(node_address: SocketAddr, expected_num_network_channels: usize) {
+    println!(
+        "waiting for {expected_num_network_channels} channels in the network graph of node \
+        {node_address}"
+    );
+    let t_0 = OffsetDateTime::now_utc();
+    loop {
+        let num_network_channels = node_info(node_address).await.network_channels;
+        if num_network_channels == expected_num_network_channels {
+            break;
+        }
+        if (OffsetDateTime::now_utc() - t_0).as_seconds_f32() > 30.0 {
+            panic!(
+                "num of network channels ({num_network_channels:?}) is not becoming the expected \
+                one ({expected_num_network_channels:?})"
+            );
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
 }
 
@@ -2366,6 +2709,9 @@ pub fn mock_fee(fee: u32) -> u32 {
 
 mod authentication;
 mod backup_and_restore;
+// node3 keeps using electrum, to check the two indexers interoperate
+#[cfg(all(feature = "bitcoind", feature = "electrum"))]
+mod bitcoind_indexer;
 mod close_coop_nobtc_acceptor;
 mod close_coop_other_side;
 mod close_coop_standard;
@@ -2381,14 +2727,20 @@ mod diverted_funding_assets;
 mod drop_funding_signed;
 #[cfg(all(feature = "transaction-sync", feature = "electrum"))]
 mod electrum_opret_confirm;
+mod evm_chains;
 mod fail_transfers;
+mod funding_inflation_right;
+mod funding_media_withheld;
+mod funding_reject_list;
 mod getchannelid;
 mod htlc_amount_checks;
+#[cfg(unix)]
 mod inflate;
 mod init;
 mod invoice;
 mod issue;
 mod junk_consignment_vanilla_bypass;
+mod link;
 mod lock_unlock_changepassword;
 mod missing_acceptor;
 mod multi_hop;

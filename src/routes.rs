@@ -45,23 +45,26 @@ use regex::Regex;
 use rgb_lib::{
     bdk_wallet::keys::bip39::Mnemonic,
     keys::{generate_keys, WitnessVersion},
+    no_wallet::{
+        RgbEvmContractInfo as RgbLibEvmContractInfo, RgbRejectListInfo as RgbLibRejectListInfo,
+    },
     wallet::{
-        rust_only::{
-            check_indexer_url as rgb_lib_check_indexer_url,
-            IndexerProtocol as RgbLibIndexerProtocol,
-        },
+        check_indexer_url as rgb_lib_check_indexer_url, AssetBFA as RgbLibAssetBFA,
         AssetCFA as RgbLibAssetCFA, AssetFilter as RgbLibAssetFilter, AssetIFA as RgbLibAssetIFA,
         AssetNIA as RgbLibAssetNIA, AssetUDA as RgbLibAssetUDA, Balance as RgbLibBalance,
-        EmbeddedMedia as RgbLibEmbeddedMedia, Invoice as RgbLibInvoice, Media as RgbLibMedia,
-        OperationResult as RgbLibOperationResult, ProofOfReserves as RgbLibProofOfReserves,
-        Recipient as RgbLibRecipient, RecipientInfo, RecipientType as RgbLibRecipientType,
-        RefreshFilter as RgbLibRefreshFilter, RefreshTransferStatus as RgbLibRefreshTransferStatus,
+        BitcoindAuth as RgbLibBitcoindAuth, EmbeddedMedia as RgbLibEmbeddedMedia,
+        EvmChain as RgbLibEvmChain, IndexerProtocol as RgbLibIndexerProtocol,
+        Invoice as RgbLibInvoice, Media as RgbLibMedia, OperationResult as RgbLibOperationResult,
+        ProofOfReserves as RgbLibProofOfReserves, Recipient as RgbLibRecipient, RecipientInfo,
+        RecipientType as RgbLibRecipientType, RefreshFilter as RgbLibRefreshFilter,
+        RefreshTransferStatus as RgbLibRefreshTransferStatus,
         RefreshedTransfer as RgbLibRefreshedTransfer, SyncKeychain as RgbLibSyncKeychain,
         SyncOptions as RgbLibSyncOptions, SyncStrategy as RgbLibSyncStrategy, Token as RgbLibToken,
         TokenLight as RgbLibTokenLight, WitnessData as RgbLibWitnessData,
     },
     AssetSchema as RgbLibAssetSchema, Assignment as RgbLibAssignment,
-    BitcoinNetwork as RgbLibNetwork, ContractId, Error as RgbLibError,
+    BitcoinNetwork as RgbLibNetwork, ContractId, Encryption as RgbLibEncryption,
+    Error as RgbLibError,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -153,6 +156,39 @@ impl From<RgbLibBalance> for AssetBalanceResponse {
 }
 
 #[derive(Deserialize, Serialize)]
+pub(crate) struct AssetBFA {
+    pub(crate) asset_id: String,
+    pub(crate) ticker: String,
+    pub(crate) name: String,
+    pub(crate) details: Option<String>,
+    pub(crate) precision: u8,
+    pub(crate) known_circulating_supply: u64,
+    pub(crate) timestamp: i64,
+    pub(crate) added_at: i64,
+    pub(crate) balance: AssetBalanceResponse,
+    pub(crate) media: Option<Media>,
+    pub(crate) reject_list: Option<RejectListInfo>,
+}
+
+impl From<RgbLibAssetBFA> for AssetBFA {
+    fn from(value: RgbLibAssetBFA) -> Self {
+        Self {
+            asset_id: value.asset_id,
+            ticker: value.ticker,
+            name: value.name,
+            details: value.details,
+            precision: value.precision,
+            known_circulating_supply: value.known_circulating_supply,
+            timestamp: value.timestamp,
+            added_at: value.added_at,
+            balance: value.balance.into(),
+            media: value.media.map(|m| m.into()),
+            reject_list: value.reject_list.map(|r| r.into()),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
 pub(crate) struct AssetCFA {
     pub(crate) asset_id: String,
     pub(crate) name: String,
@@ -213,7 +249,7 @@ pub(crate) struct AssetIFA {
     pub(crate) added_at: i64,
     pub(crate) balance: AssetBalanceResponse,
     pub(crate) media: Option<Media>,
-    pub(crate) reject_list_url: Option<String>,
+    pub(crate) reject_list: Option<RejectListInfo>,
 }
 
 impl From<RgbLibAssetIFA> for AssetIFA {
@@ -231,7 +267,7 @@ impl From<RgbLibAssetIFA> for AssetIFA {
             added_at: value.added_at,
             balance: value.balance.into(),
             media: value.media.map(|m| m.into()),
-            reject_list_url: value.reject_list_url,
+            reject_list: value.reject_list.map(|r| r.into()),
         }
     }
 }
@@ -253,6 +289,8 @@ pub(crate) struct AssetMetadataResponse {
     pub(crate) ticker: Option<String>,
     pub(crate) details: Option<String>,
     pub(crate) token: Option<Token>,
+    pub(crate) linked_from_contract: Option<String>,
+    pub(crate) linked_to_contract: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -292,6 +330,7 @@ pub(crate) enum AssetSchema {
     Uda,
     Cfa,
     Ifa,
+    Bfa,
 }
 
 impl From<AssetSchema> for RgbLibAssetSchema {
@@ -301,6 +340,7 @@ impl From<AssetSchema> for RgbLibAssetSchema {
             AssetSchema::Uda => Self::Uda,
             AssetSchema::Cfa => Self::Cfa,
             AssetSchema::Ifa => Self::Ifa,
+            AssetSchema::Bfa => Self::Bfa,
         }
     }
 }
@@ -312,6 +352,7 @@ impl From<RgbLibAssetSchema> for AssetSchema {
             RgbLibAssetSchema::Uda => Self::Uda,
             RgbLibAssetSchema::Cfa => Self::Cfa,
             RgbLibAssetSchema::Ifa => Self::Ifa,
+            RgbLibAssetSchema::Bfa => Self::Bfa,
         }
     }
 }
@@ -351,6 +392,8 @@ pub(crate) enum Assignment {
     Fungible(u64),
     NonFungible,
     InflationRight(u64),
+    LinkRight,
+    MintRight,
     Any,
 }
 
@@ -360,6 +403,8 @@ impl From<RgbLibAssignment> for Assignment {
             RgbLibAssignment::Fungible(amt) => Self::Fungible(amt),
             RgbLibAssignment::NonFungible => Self::NonFungible,
             RgbLibAssignment::InflationRight(amt) => Self::InflationRight(amt),
+            RgbLibAssignment::LinkRight => Self::LinkRight,
+            RgbLibAssignment::MintRight => Self::MintRight,
             RgbLibAssignment::Any => Self::Any,
         }
     }
@@ -371,6 +416,8 @@ impl From<Assignment> for RgbLibAssignment {
             Assignment::Fungible(amt) => Self::Fungible(amt),
             Assignment::NonFungible => Self::NonFungible,
             Assignment::InflationRight(amt) => Self::InflationRight(amt),
+            Assignment::LinkRight => Self::LinkRight,
+            Assignment::MintRight => Self::MintRight,
             Assignment::Any => Self::Any,
         }
     }
@@ -380,6 +427,28 @@ impl From<Assignment> for RgbLibAssignment {
 pub(crate) struct BackupRequest {
     pub(crate) backup_path: String,
     pub(crate) password: String,
+}
+
+/// Credentials for the RPC of the bitcoind node used as indexer.
+///
+/// Cookie file authentication isn't supported on purpose: the node would read a file at a path
+/// chosen by the caller and send its first line, if it has a colon, as Basic auth to an indexer URL
+/// also chosen by the caller (and the error would tell whether the file exists), which
+/// `/checkindexerurl` allows to read-only callers even while the node is locked. The cookie would
+/// also be read only once, when going online, so a bitcoind restart would break the indexer until
+/// the node is unlocked again.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "type", content = "value")]
+pub(crate) enum BitcoindAuth {
+    UserPass { username: String, password: String },
+}
+
+impl From<BitcoindAuth> for RgbLibBitcoindAuth {
+    fn from(x: BitcoindAuth) -> Self {
+        match x {
+            BitcoindAuth::UserPass { username, password } => Self::UserPass { username, password },
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
@@ -480,6 +549,7 @@ pub(crate) enum ChannelStatus {
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct CheckIndexerUrlRequest {
     pub(crate) indexer_url: String,
+    pub(crate) bitcoind_auth: Option<BitcoindAuth>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -548,6 +618,8 @@ pub(crate) struct DecodeRGBInvoiceResponse {
     pub(crate) network: BitcoinNetwork,
     pub(crate) expiration_timestamp: Option<u64>,
     pub(crate) transport_endpoints: Vec<String>,
+    pub(crate) public_key: Option<String>,
+    pub(crate) encryption: Encryption,
     pub(crate) unknown_query_params: HashMap<String, String>,
 }
 
@@ -677,8 +749,36 @@ impl_writeable_tlv_based_enum!(HTLCStatus,
     (2, Failed) => {},
 );
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) enum Encryption {
+    Required,
+    Unsupported,
+    Optional,
+}
+
+impl From<RgbLibEncryption> for Encryption {
+    fn from(x: RgbLibEncryption) -> Self {
+        match x {
+            RgbLibEncryption::Required => Self::Required,
+            RgbLibEncryption::Unsupported => Self::Unsupported,
+            RgbLibEncryption::Optional => Self::Optional,
+        }
+    }
+}
+
+impl From<Encryption> for RgbLibEncryption {
+    fn from(x: Encryption) -> Self {
+        match x {
+            Encryption::Required => Self::Required,
+            Encryption::Unsupported => Self::Unsupported,
+            Encryption::Optional => Self::Optional,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) enum IndexerProtocol {
+    Bitcoind,
     Electrum,
     Esplora,
 }
@@ -686,8 +786,41 @@ pub(crate) enum IndexerProtocol {
 impl From<RgbLibIndexerProtocol> for IndexerProtocol {
     fn from(x: RgbLibIndexerProtocol) -> Self {
         match x {
+            RgbLibIndexerProtocol::Bitcoind => Self::Bitcoind,
             RgbLibIndexerProtocol::Electrum => Self::Electrum,
             RgbLibIndexerProtocol::Esplora => Self::Esplora,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(crate) struct EvmChain {
+    pub(crate) rpc_url: String,
+    pub(crate) min_mint_lock_blocks: u64,
+    pub(crate) max_mint_lock_blocks: u64,
+}
+
+impl From<EvmChain> for RgbLibEvmChain {
+    fn from(x: EvmChain) -> Self {
+        Self {
+            rpc_url: x.rpc_url,
+            min_mint_lock_blocks: x.min_mint_lock_blocks,
+            max_mint_lock_blocks: x.max_mint_lock_blocks,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+pub(crate) struct EvmContractInfo {
+    pub(crate) chain_id: u64,
+    pub(crate) address: String,
+}
+
+impl From<RgbLibEvmContractInfo> for EvmContractInfo {
+    fn from(x: RgbLibEvmContractInfo) -> Self {
+        Self {
+            chain_id: x.chain_id,
+            address: x.address,
         }
     }
 }
@@ -756,6 +889,11 @@ pub(crate) struct IssueAssetIFARequest {
     pub(crate) name: String,
     pub(crate) precision: u8,
     pub(crate) reject_list_url: Option<String>,
+    #[serde(default)]
+    pub(crate) link_right: bool,
+    pub(crate) linked_from_contract: Option<String>,
+    #[serde(default)]
+    pub(crate) skip_contract_checks: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -821,6 +959,21 @@ pub(crate) enum LdkChainSync {
 }
 
 #[derive(Deserialize, Serialize)]
+pub(crate) struct LinkRequest {
+    pub(crate) asset_id: String,
+    pub(crate) linked_to_contract: String,
+    pub(crate) fee_rate: u64,
+    pub(crate) min_confirmations: u8,
+    #[serde(default)]
+    pub(crate) skip_contract_checks: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct LinkResponse {
+    pub(crate) txid: String,
+}
+
+#[derive(Deserialize, Serialize)]
 pub(crate) struct ListAssetsRequest {
     pub(crate) filter_asset_schemas: Vec<AssetSchema>,
 }
@@ -831,6 +984,7 @@ pub(crate) struct ListAssetsResponse {
     pub(crate) uda: Option<Vec<AssetUDA>>,
     pub(crate) cfa: Option<Vec<AssetCFA>>,
     pub(crate) ifa: Option<Vec<AssetIFA>>,
+    pub(crate) bfa: Option<Vec<AssetBFA>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -1072,6 +1226,9 @@ pub(crate) struct Recipient {
     pub(crate) witness_data: Option<WitnessData>,
     pub(crate) assignment: Assignment,
     pub(crate) transport_endpoints: Vec<String>,
+    pub(crate) public_key: Option<String>,
+    pub(crate) encryption: Encryption,
+    pub(crate) expiration_timestamp: Option<u64>,
 }
 
 impl From<Recipient> for RgbLibRecipient {
@@ -1081,6 +1238,9 @@ impl From<Recipient> for RgbLibRecipient {
             witness_data: value.witness_data.map(|w| w.into()),
             assignment: value.assignment.into(),
             transport_endpoints: value.transport_endpoints,
+            public_key: value.public_key,
+            encryption: value.encryption.into(),
+            expiration_timestamp: value.expiration_timestamp,
         }
     }
 }
@@ -1172,6 +1332,22 @@ impl From<RefreshTransferStatus> for RgbLibRefreshTransferStatus {
     }
 }
 
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "type", content = "value")]
+pub(crate) enum RejectListInfo {
+    Url(String),
+    Evm(EvmContractInfo),
+}
+
+impl From<RgbLibRejectListInfo> for RejectListInfo {
+    fn from(x: RgbLibRejectListInfo) -> Self {
+        match x {
+            RgbLibRejectListInfo::Url(url) => Self::Url(url),
+            RgbLibRejectListInfo::Evm(contract) => Self::Evm(contract.into()),
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 pub(crate) struct RestoreRequest {
     pub(crate) backup_path: String,
@@ -1198,6 +1374,7 @@ pub(crate) struct RgbInvoiceRequest {
     pub(crate) min_confirmations: u8,
     pub(crate) witness: bool,
     pub(crate) transport_endpoints: Vec<String>,
+    pub(crate) encryption: Option<Encryption>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -1250,6 +1427,7 @@ pub(crate) struct SendRgbRequest {
     pub(crate) fee_rate: u64,
     pub(crate) min_confirmations: u8,
     pub(crate) expiration_timestamp: u64,
+    pub(crate) sender_transport_endpoint: Option<String>,
     pub(crate) recipient_map: HashMap<String, Vec<Recipient>>,
 }
 
@@ -1449,7 +1627,7 @@ pub(crate) struct Transfer {
     pub(crate) txid: Option<String>,
     pub(crate) recipient_id: Option<String>,
     pub(crate) receive_utxo: Option<String>,
-    pub(crate) change_utxo: Option<String>,
+    pub(crate) change_utxos: Vec<String>,
     pub(crate) expiration_timestamp: Option<u64>,
     pub(crate) transport_endpoints: Vec<TransferTransportEndpoint>,
 }
@@ -1462,6 +1640,8 @@ pub(crate) enum TransferKind {
     Send,
     Inflation,
     Burn,
+    Link,
+    Mint,
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
@@ -1506,6 +1686,9 @@ pub(crate) struct UnlockRequest {
     pub(crate) password: String,
     pub(crate) ldk_chain_sync: LdkChainSync,
     pub(crate) indexer_url: String,
+    pub(crate) bitcoind_auth: Option<BitcoindAuth>,
+    #[serde(default)]
+    pub(crate) evm_chains: HashMap<u64, EvmChain>,
     pub(crate) announce_addresses: Vec<String>,
     pub(crate) announce_alias: Option<String>,
 }
@@ -1684,6 +1867,8 @@ pub(crate) async fn asset_metadata(
         ticker: metadata.ticker,
         details: metadata.details,
         token: metadata.token.map(|t| t.into()),
+        linked_from_contract: metadata.linked_from_contract,
+        linked_to_contract: metadata.linked_to_contract,
     }))
 }
 
@@ -1759,8 +1944,13 @@ pub(crate) async fn check_indexer_url(
     State(state): State<Arc<AppState>>,
     WithRejection(Json(payload), _): WithRejection<Json<CheckIndexerUrlRequest>, APIError>,
 ) -> Result<Json<CheckIndexerUrlResponse>, APIError> {
-    let indexer_protocol =
-        rgb_lib_check_indexer_url(&payload.indexer_url, state.static_state.network)?.into();
+    let bitcoind_auth = payload.bitcoind_auth.map(|a| a.into());
+    let indexer_protocol = rgb_lib_check_indexer_url(
+        &payload.indexer_url,
+        bitcoind_auth.as_ref(),
+        state.static_state.network,
+    )?
+    .into();
 
     Ok(Json(CheckIndexerUrlResponse { indexer_protocol }))
 }
@@ -1947,6 +2137,8 @@ pub(crate) async fn decode_rgb_invoice(
         network: invoice_data.network.into(),
         expiration_timestamp: invoice_data.expiration_timestamp,
         transport_endpoints: invoice_data.transport_endpoints,
+        public_key: invoice_data.public_key,
+        encryption: invoice_data.encryption.into(),
         unknown_query_params: invoice_data.unknown_query_params,
     }))
 }
@@ -2390,6 +2582,9 @@ pub(crate) async fn issue_asset_ifa(
             payload.amounts,
             payload.inflation_amounts,
             payload.reject_list_url,
+            payload.link_right,
+            payload.linked_from_contract,
+            payload.skip_contract_checks,
         )?;
 
         Ok(Json(IssueAssetIFAResponse {
@@ -2562,6 +2757,34 @@ pub(crate) async fn keysend(
     .await
 }
 
+pub(crate) async fn link(
+    State(state): State<Arc<AppState>>,
+    WithRejection(Json(payload), _): WithRejection<Json<LinkRequest>, APIError>,
+) -> Result<Json<LinkResponse>, APIError> {
+    no_cancel(async move {
+        let guard = state.check_unlocked().await?;
+        let unlocked_state = guard.as_ref().unwrap();
+
+        let unlocked_state_copy = unlocked_state.clone();
+        let link_result = tokio::task::spawn_blocking(move || {
+            unlocked_state_copy.rgb_link(
+                payload.asset_id,
+                payload.linked_to_contract,
+                payload.fee_rate,
+                payload.min_confirmations,
+                payload.skip_contract_checks,
+            )
+        })
+        .await
+        .unwrap()?;
+
+        Ok(Json(LinkResponse {
+            txid: link_result.txid,
+        }))
+    })
+    .await
+}
+
 pub(crate) async fn list_assets(
     State(state): State<Arc<AppState>>,
     WithRejection(Json(payload), _): WithRejection<Json<ListAssetsRequest>, APIError>,
@@ -2650,7 +2873,27 @@ pub(crate) async fn list_assets(
             .collect()
     });
 
-    Ok(Json(ListAssetsResponse { nia, uda, cfa, ifa }))
+    let bfa = rgb_assets.bfa.map(|assets| {
+        assets
+            .into_iter()
+            .map(|a| {
+                let mut asset: AssetBFA = a.into();
+                (
+                    asset.balance.offchain_outbound,
+                    asset.balance.offchain_inbound,
+                ) = *offchain_balances.get(&asset.asset_id).unwrap_or(&(0, 0));
+                asset
+            })
+            .collect()
+    });
+
+    Ok(Json(ListAssetsResponse {
+        nia,
+        uda,
+        cfa,
+        ifa,
+        bfa,
+    }))
 }
 
 pub(crate) async fn list_channels(
@@ -2923,11 +3166,17 @@ pub(crate) async fn list_transfers(
                 rgb_lib::wallet::TransferKind::Send => TransferKind::Send,
                 rgb_lib::wallet::TransferKind::Inflation => TransferKind::Inflation,
                 rgb_lib::wallet::TransferKind::Burn => TransferKind::Burn,
+                rgb_lib::wallet::TransferKind::Link => TransferKind::Link,
+                rgb_lib::wallet::TransferKind::Mint => TransferKind::Mint,
             },
             txid: transfer.txid,
             recipient_id: transfer.recipient_id,
             receive_utxo: transfer.receive_utxo.map(|u| u.to_string()),
-            change_utxo: transfer.change_utxo.map(|u| u.to_string()),
+            change_utxos: transfer
+                .change_utxos
+                .iter()
+                .map(|u| u.to_string())
+                .collect(),
             expiration_timestamp: transfer.expiration_timestamp,
             transport_endpoints: transfer
                 .transport_endpoints
@@ -3924,23 +4173,31 @@ pub(crate) async fn rgb_invoice(
 
         let assignment = payload.assignment.unwrap_or(Assignment::Any).into();
 
-        let receive_data = if payload.witness {
-            unlocked_state.rgb_witness_receive(
-                payload.asset_id,
-                assignment,
-                payload.expiration_timestamp,
-                payload.transport_endpoints,
-                payload.min_confirmations,
-            )?
-        } else {
-            unlocked_state.rgb_blind_receive(
-                payload.asset_id,
-                assignment,
-                payload.expiration_timestamp,
-                payload.transport_endpoints,
-                payload.min_confirmations,
-            )?
-        };
+        // the recipient ID is reserved on the transport endpoints, blocking on the proxy calls
+        let unlocked_state_copy = unlocked_state.clone();
+        let receive_data = tokio::task::spawn_blocking(move || {
+            if payload.witness {
+                unlocked_state_copy.rgb_witness_receive(
+                    payload.asset_id,
+                    assignment,
+                    payload.expiration_timestamp,
+                    payload.transport_endpoints,
+                    payload.min_confirmations,
+                    payload.encryption.map(|e| e.into()),
+                )
+            } else {
+                unlocked_state_copy.rgb_blind_receive(
+                    payload.asset_id,
+                    assignment,
+                    payload.expiration_timestamp,
+                    payload.transport_endpoints,
+                    payload.min_confirmations,
+                    payload.encryption.map(|e| e.into()),
+                )
+            }
+        })
+        .await
+        .unwrap()?;
 
         Ok(Json(RgbInvoiceResponse {
             recipient_id: receive_data.recipient_id,
@@ -4252,6 +4509,7 @@ pub(crate) async fn send_rgb(
                 payload.fee_rate,
                 payload.min_confirmations,
                 payload.expiration_timestamp,
+                payload.sender_transport_endpoint,
             )
         })
         .await
