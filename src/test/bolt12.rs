@@ -43,6 +43,25 @@ async fn offer_roundtrip() {
     assert_eq!(decoded_offer.supported_quantity_max, None);
     assert!(decoded_offer.path_count > 0);
 
+    let res = reqwest::Client::new()
+        .post(format!("http://{node1_addr}/sendpayment"))
+        .json(&SendPaymentRequest {
+            invoice: offer.clone(),
+            amt_msat: None,
+            asset_id: Some(s!("rgb:test")),
+            asset_amount: Some(1),
+        })
+        .send()
+        .await
+        .unwrap();
+    check_response_is_nok(
+        res,
+        reqwest::StatusCode::BAD_REQUEST,
+        "RGB assets are not yet supported in BOLT12 offers",
+        "InvalidRequest",
+    )
+    .await;
+
     let send_payment = send_payment_raw(node1_addr, offer).await;
     assert_eq!(send_payment.status, HTLCStatus::Pending);
     let payment_id = send_payment.payment_id;

@@ -3894,7 +3894,11 @@ pub(crate) async fn send_payment(
                 )));
             }
 
-            // TODO: add and check RGB amount after enabling RGB support for offers
+            if payload.asset_id.is_some() || payload.asset_amount.is_some() {
+                return Err(APIError::InvalidRequest(s!(
+                    "RGB assets are not yet supported in BOLT12 offers"
+                )));
+            }
 
             let secret = None;
 
