@@ -37,7 +37,9 @@ async fn offer_roundtrip() {
     assert_eq!(decoded_offer.amt_msat, Some(50_000));
     assert_eq!(decoded_offer.description, Some("bolt12 test".to_string()));
     assert!(!decoded_offer.is_expired);
+    assert!(decoded_offer.absolute_expiry.is_some());
     assert_eq!(decoded_offer.chains, vec![RouteBitcoinNetwork::Regtest]);
+    assert!(decoded_offer.unknown_chains.is_empty());
     assert_eq!(decoded_offer.supported_quantity_max, None);
     assert!(decoded_offer.path_count > 0);
 

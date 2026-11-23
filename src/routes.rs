@@ -551,9 +551,10 @@ pub(crate) struct DecodeOfferResponse {
     pub(crate) amt_msat: Option<u64>,
     pub(crate) description: Option<String>,
     pub(crate) issuer: Option<String>,
-    pub(crate) expiry_sec: Option<u64>,
+    pub(crate) absolute_expiry: Option<u64>,
     pub(crate) is_expired: bool,
     pub(crate) chains: Vec<BitcoinNetwork>,
+    pub(crate) unknown_chains: Vec<String>,
     pub(crate) supported_quantity_max: Option<u64>,
     pub(crate) issuer_signing_pubkey: Option<String>,
     pub(crate) path_count: usize,
@@ -1844,6 +1845,23 @@ pub(crate) async fn decode_offer(
     let offer =
         Offer::from_str(&payload.offer).map_err(|e| APIError::InvalidInvoice(format!("{e:?}")))?;
 
+    // on a custom signet the node uses the signet chain hash, so it maps to the node network
+    let node_network = state.static_state.network;
+    let node_chain_hash = ChainHash::using_genesis_block(Network::from(node_network));
+    let mut chains = vec![];
+    let mut unknown_chains = vec![];
+    for chain_hash in offer.chains() {
+        let network = if chain_hash == node_chain_hash {
+            Some(node_network.into())
+        } else {
+            chain_hash_to_bitcoin_network(chain_hash)
+        };
+        match network {
+            Some(network) => chains.push(network),
+            None => unknown_chains.push(hex_str(chain_hash.as_bytes())),
+        }
+    }
+
     let amt_msat = match offer.amount() {
         Some(offer::Amount::Bitcoin { amount_msats }) => Some(amount_msats),
         _ => None,
@@ -1853,13 +1871,10 @@ pub(crate) async fn decode_offer(
         amt_msat,
         description: offer.description().map(|d| d.to_string()),
         issuer: offer.issuer().map(|i| i.to_string()),
-        expiry_sec: offer.absolute_expiry().map(|d| d.as_secs()),
+        absolute_expiry: offer.absolute_expiry().map(|d| d.as_secs()),
         is_expired: offer.is_expired(),
-        chains: offer
-            .chains()
-            .into_iter()
-            .filter_map(chain_hash_to_bitcoin_network)
-            .collect(),
+        chains,
+        unknown_chains,
         supported_quantity_max: quantity_to_supported_quantity_max(offer.supported_quantity()),
         issuer_signing_pubkey: offer.issuer_signing_pubkey().map(|p| p.to_string()),
         path_count: offer.paths().len(),
