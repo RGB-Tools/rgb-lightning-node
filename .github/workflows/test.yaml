@@ -30,6 +30,16 @@ jobs:
           curl -fsSL $LLVM_COV_RELEASES/latest/download/cargo-llvm-cov-$host.tar.gz | tar xzf - -C "$HOME/.cargo/bin"
       - name: Tests and coverage report
         run: ./coverage.sh --ci
+      # the LDK logs of the test nodes, which the test output doesn't include
+      - name: Upload node logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: node-logs
+          path: tmp/**/.ldk/logs/logs.txt
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload coverage report
         uses: codecov/codecov-action@v6
         with:
