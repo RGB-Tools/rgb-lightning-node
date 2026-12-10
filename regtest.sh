@@ -54,7 +54,7 @@ _wait_for_bitcoind() {
 _wait_for_electrs() {
     # wait for electrs to have completed startup
     start_time=$(date +%s)
-    until $COMPOSE logs electrs |grep -q 'finished full compaction'; do
+    until $COMPOSE logs electrs |grep -q 'started auto compactions'; do
         current_time=$(date +%s)
         if [ $((current_time - start_time)) -gt $TIMEOUT ]; then
             echo "Timeout waiting for electrs to start"

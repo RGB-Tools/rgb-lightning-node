@@ -192,12 +192,12 @@ async fn swap_roundtrip_sell() {
     wait_for_balance(node2_addr, &asset_id, 990).await;
 
     println!("\nspend assets");
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(5),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -206,12 +206,12 @@ async fn swap_roundtrip_sell() {
     refresh_transfers(node3_addr).await;
     refresh_transfers(node1_addr).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node2_addr,
         &asset_id,
         Assignment::Fungible(700),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;

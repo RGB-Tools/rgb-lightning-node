@@ -37,12 +37,12 @@ async fn close_coop_zero_balance() {
     wait_for_balance(node1_addr, &asset_id, 1).await;
     assert_eq!(asset_balance_spendable(node2_addr, &asset_id).await, 0);
 
-    let recipient_id = rgb_invoice(node2_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node2_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::NonFungible,
-        recipient_id,
+        &invoice,
         None,
     )
     .await;

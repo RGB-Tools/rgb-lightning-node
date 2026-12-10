@@ -40,7 +40,9 @@ async fn openchannel_no_indexer() {
     )
     .await;
 
-    // check the channel opening failed for the correct reason
+    // check the channel opening failed for the correct reason; the acceptor validates the funding
+    // with the wallet that is already online, which only gives up on the indexer once its client
+    // has gone through its retries (14s with electrum), so wait for longer than that
     let check_err_in_logs = async |node_dir| {
         let t_0 = OffsetDateTime::now_utc();
         'outer: loop {
@@ -50,7 +52,7 @@ async fn openchannel_no_indexer() {
                     break 'outer;
                 }
             }
-            if (OffsetDateTime::now_utc() - t_0).as_seconds_f32() > 10.0 {
+            if (OffsetDateTime::now_utc() - t_0).as_seconds_f32() > 30.0 {
                 panic!("expected log line not found");
             }
         }

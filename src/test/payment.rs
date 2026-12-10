@@ -152,12 +152,12 @@ async fn success() {
     wait_for_balance(node1_addr, &asset_id, 950).await;
     wait_for_balance(node2_addr, &asset_id, 50).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node1_addr,
         &asset_id,
         Assignment::Fungible(925),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -166,12 +166,12 @@ async fn success() {
     refresh_transfers(node3_addr).await;
     refresh_transfers(node1_addr).await;
 
-    let recipient_id = rgb_invoice(node3_addr, None, false).await.recipient_id;
+    let invoice = rgb_invoice(node3_addr, None, false).await;
     send_asset(
         node2_addr,
         &asset_id,
         Assignment::Fungible(25),
-        recipient_id,
+        &invoice,
         None,
     )
     .await;
@@ -204,7 +204,7 @@ async fn success() {
     assert!(xfer_1.txid.is_none());
     assert!(xfer_1.recipient_id.is_none());
     assert!(xfer_1.receive_utxo.is_none());
-    assert!(xfer_1.change_utxo.is_none());
+    assert!(xfer_1.change_utxos.is_empty());
     assert!(xfer_1.expiration_timestamp.is_none());
     assert!(xfer_1.transport_endpoints.is_empty());
     let xfer_2 = transfers.iter().find(|t| t.idx == 2).unwrap();
@@ -215,7 +215,7 @@ async fn success() {
     assert!(xfer_2.txid.is_some());
     assert!(xfer_2.recipient_id.is_some());
     assert!(xfer_2.receive_utxo.is_none());
-    assert!(xfer_2.change_utxo.is_some());
+    assert!(!xfer_2.change_utxos.is_empty());
     assert!(xfer_2.expiration_timestamp.is_some());
     // the channel funding consignment travels over the p2p link, so no proxy is involved
     assert!(xfer_2.transport_endpoints.is_empty());
@@ -226,7 +226,7 @@ async fn success() {
     assert!(xfer_3.txid.is_some());
     assert!(xfer_3.recipient_id.is_some());
     assert!(xfer_3.receive_utxo.is_some());
-    assert!(xfer_3.change_utxo.is_none());
+    assert!(xfer_3.change_utxos.is_empty());
     assert!(xfer_3.expiration_timestamp.is_some());
     assert!(xfer_3.transport_endpoints.is_empty());
 }
