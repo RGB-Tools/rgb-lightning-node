@@ -1,6 +1,6 @@
+use aead_stream::{DecryptorBE32, EncryptorBE32};
 use amplify::s;
 use base64::{engine::general_purpose::STANDARD_NO_PAD as BASE64_NO_PAD, Engine};
-use chacha20poly1305::aead::{generic_array::GenericArray, stream};
 use rand::{distr::Alphanumeric, RngExt};
 use tempfile::TempDir;
 use walkdir::WalkDir;
@@ -283,8 +283,7 @@ fn encrypt_file(
 
     // setup
     let aead = aead_from_key(&cypher_secrets.key);
-    let nonce = GenericArray::from_slice(&cypher_secrets.nonce);
-    let mut stream_encryptor = stream::EncryptorBE32::from_aead(aead, nonce);
+    let mut stream_encryptor = EncryptorBE32::from_aead(aead, &cypher_secrets.nonce.into());
     let mut buffer = [0u8; BACKUP_BUFFER_LEN_ENCRYPT];
     let mut source_file = File::open(path_cleartext)?;
     let mut destination_file = File::create(path_encrypted)?;
@@ -323,8 +322,7 @@ fn decrypt_file(
 
     // setup
     let aead = aead_from_key(&cypher_secrets.key);
-    let nonce = GenericArray::from_slice(&cypher_secrets.nonce);
-    let mut stream_decryptor = stream::DecryptorBE32::from_aead(aead, nonce);
+    let mut stream_decryptor = DecryptorBE32::from_aead(aead, &cypher_secrets.nonce.into());
     let mut buffer = [0u8; BACKUP_BUFFER_LEN_DECRYPT];
     let mut source_file = File::open(path_encrypted)?;
     let mut destination_file = File::create(path_cleartext)?;

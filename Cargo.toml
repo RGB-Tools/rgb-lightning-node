@@ -53,7 +53,8 @@ base64 = "0.23.1"
 biscuit-auth = "7.0.0"
 bitcoin = "0.32"
 bitcoin-bech32 = "0.13"
-chacha20poly1305 = { version = "0.10.1", features = ["stream"] }
+aead-stream = { version = "0.6.0", features = ["alloc"] }
+chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4.5.20", features = ["derive"] }
 electrum-client = { version = "0.24.0", default-features = false, features = ["use-rustls"], optional = true }

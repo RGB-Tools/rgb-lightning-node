@@ -101,7 +101,7 @@ pub(crate) fn derive_key(
 
 // Build an XChaCha20Poly1305 AEAD from a key returned by [`derive_key`].
 pub(crate) fn aead_from_key(key: &[u8; KEY_LEN]) -> XChaCha20Poly1305 {
-    XChaCha20Poly1305::new(Key::from_slice(key))
+    XChaCha20Poly1305::new(&Key::from(*key))
 }
 
 // Data preceding the ciphertext of an encrypted mnemonic.
@@ -186,7 +186,7 @@ fn encrypt_with(
 ) -> Result<String, APIError> {
     let key = derive_key(password, &salt, params)?;
     let ciphertext = aead_from_key(&key)
-        .encrypt(XNonce::from_slice(&nonce), plaintext)
+        .encrypt(&XNonce::from(nonce), plaintext)
         .map_err(|e| APIError::Unexpected(format!("Failed to encrypt mnemonic: {e}")))?;
 
     let mut payload = MnemonicHeader {
@@ -221,7 +221,7 @@ pub(crate) fn decrypt_mnemonic(password: &str, encrypted: &str) -> Result<String
 
     let key = derive_key(password, &header.salt, header.params)?;
     let plaintext = aead_from_key(&key)
-        .decrypt(XNonce::from_slice(&header.nonce), ciphertext)
+        .decrypt(&XNonce::from(header.nonce), ciphertext)
         .map_err(|_| APIError::WrongPassword)?;
 
     String::from_utf8(plaintext).map_err(|_| APIError::CorruptedMnemonic(s!("invalid UTF-8")))
