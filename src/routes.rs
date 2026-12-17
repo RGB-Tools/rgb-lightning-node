@@ -158,7 +158,7 @@ impl From<RgbLibBalance> for AssetBalanceResponse {
 #[derive(Deserialize, Serialize)]
 pub(crate) struct AssetBFA {
     pub(crate) asset_id: String,
-    pub(crate) ticker: String,
+    pub(crate) ticker: Option<String>,
     pub(crate) name: String,
     pub(crate) details: Option<String>,
     pub(crate) precision: u8,
@@ -238,7 +238,7 @@ impl From<AssetFilter> for RgbLibAssetFilter {
 #[derive(Deserialize, Serialize)]
 pub(crate) struct AssetIFA {
     pub(crate) asset_id: String,
-    pub(crate) ticker: String,
+    pub(crate) ticker: Option<String>,
     pub(crate) name: String,
     pub(crate) details: Option<String>,
     pub(crate) precision: u8,
@@ -885,7 +885,7 @@ pub(crate) struct IssueAssetCFAResponse {
 pub(crate) struct IssueAssetIFARequest {
     pub(crate) amounts: Vec<u64>,
     pub(crate) inflation_amounts: Vec<u64>,
-    pub(crate) ticker: String,
+    pub(crate) ticker: Option<String>,
     pub(crate) name: String,
     pub(crate) precision: u8,
     pub(crate) reject_list_url: Option<String>,

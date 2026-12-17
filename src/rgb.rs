@@ -160,7 +160,7 @@ impl UnlockedAppState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn rgb_issue_asset_ifa(
         &self,
-        ticker: String,
+        ticker: Option<String>,
         name: String,
         precision: u8,
         amounts: Vec<u64>,
@@ -589,7 +589,7 @@ impl RgbLibWalletWrapper {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn issue_asset_ifa(
         &self,
-        ticker: String,
+        ticker: Option<String>,
         name: String,
         precision: u8,
         amounts: Vec<u64>,

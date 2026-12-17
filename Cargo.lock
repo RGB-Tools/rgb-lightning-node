@@ -3854,9 +3854,9 @@ dependencies = [
 
 [[package]]
 name = "rgb-invoicing"
-version = "0.11.2-rc.3"
+version = "0.11.2-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9caf7238b7f5437d19bcfaaea387ba15832e9dd1b23a198498dedffff983116"
+checksum = "8b6a7d2d8cf583e10cb24e1e3f490c37d64dc591637d0e525e3c3dee61eaca6a"
 dependencies = [
  "amplify",
  "amplify_derive",
@@ -3875,9 +3875,9 @@ dependencies = [
 
 [[package]]
 name = "rgb-lib"
-version = "0.3.0-beta.8"
+version = "0.3.0-beta.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fbd0f4029c401ae437014b7a81c74d98e9bd6e8b5ad24669448d385ac718046"
+checksum = "8981f34a99934a671d5b8649e03a5638d2edaca88236f53d2e8bb63b90a502f1"
 dependencies = [
  "amplify",
  "amplify_apfloat",
@@ -3920,7 +3920,7 @@ dependencies = [
  "time",
  "tokio",
  "url",
- "walkdir 2.5.1",
+ "walkdir 3.1.1",
  "x25519-dalek",
  "zip",
 ]
@@ -3994,9 +3994,9 @@ dependencies = [
 
 [[package]]
 name = "rgb-ops"
-version = "0.11.2-rc.3"
+version = "0.11.2-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d189cd8b1e316256a9d8763bfb1a648cfb058ffbc23d91993b436c6596125a5d"
+checksum = "8005205ad78b98f3aeea2cb7a91c15a00bc4555b2e07ae6f95e8d376584722e4"
 dependencies = [
  "amplify",
  "amplify_derive",
@@ -4021,9 +4021,9 @@ dependencies = [
 
 [[package]]
 name = "rgb-psbt-utils"
-version = "0.11.2-rc.3"
+version = "0.11.2-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d54b7451ad3b79cfe94cf832ecdd76fa0b1c8637ed892383224b8b4085945cca"
+checksum = "ce0b25f14d25e22f00be5f2bf1f54619aa6a972d7147b03e844c7f6d3a90d502"
 dependencies = [
  "amplify",
  "amplify_derive",
@@ -4038,9 +4038,9 @@ dependencies = [
 
 [[package]]
 name = "rgb-schemas"
-version = "0.11.2-rc.3"
+version = "0.11.2-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b26d63309a67b593b2b52fc0c2b50ea72a7dd382bdb12eea4bf111cd1f84079"
+checksum = "7def7d13a2dfe3853f7eb29f050742900711c29e2b7c7127722b501f0cab8fb5"
 dependencies = [
  "amplify",
  "rgb-aluvm",
@@ -5919,7 +5919,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]

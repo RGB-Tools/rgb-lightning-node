@@ -1008,7 +1008,11 @@ async fn handle_ldk_events(
                         None,
                         false,
                     )?;
-                    let fascia = load_fascia(Path::new(&res.details.fascia_path))?;
+                    let fascia_path = res
+                        .details
+                        .fascia_path
+                        .expect("a send begin that isn't a dry run saves the fascia");
+                    let fascia = load_fascia(Path::new(&fascia_path))?;
                     unlocked_state_copy.rgb_consume_fascia(fascia, None)?;
                     unlocked_state_copy.rgb_create_consignments(res.psbt.clone())?;
                     Ok((res.psbt, res.batch_transfer_idx))

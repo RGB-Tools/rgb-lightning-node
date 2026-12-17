@@ -962,7 +962,7 @@ async fn issue_asset_ifa_with_reject_list(
     let payload = IssueAssetIFARequest {
         amounts: vec![ISSUE_AMT],
         inflation_amounts: vec![2000],
-        ticker: s!("USDT"),
+        ticker: Some(s!("USDT")),
         name: s!("Tether"),
         precision: 0,
         reject_list_url: Some(format!("http://{list_addr}/reject_list")),
@@ -994,7 +994,7 @@ async fn issue_asset_ifa_res(
     let payload = IssueAssetIFARequest {
         amounts: vec![ISSUE_AMT],
         inflation_amounts: vec![2000],
-        ticker: s!("USDT"),
+        ticker: Some(s!("USDT")),
         name: s!("Tether"),
         precision: 0,
         reject_list_url: None,
