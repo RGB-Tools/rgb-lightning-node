@@ -7,7 +7,7 @@ use amplify::s;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use chacha20poly1305::aead::Aead;
 use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305, XNonce};
-use rand::RngCore;
+use rand::Rng;
 use scrypt::{scrypt, Params as ScryptParams};
 
 use crate::error::APIError;
@@ -164,7 +164,7 @@ impl MnemonicHeader {
 pub(crate) fn encrypt_mnemonic(password: &str, mnemonic: &str) -> Result<String, APIError> {
     let mut salt = [0u8; MNEMONIC_SALT_LEN];
     let mut nonce = [0u8; MNEMONIC_NONCE_LEN];
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     rng.fill_bytes(&mut salt);
     rng.fill_bytes(&mut nonce);
 

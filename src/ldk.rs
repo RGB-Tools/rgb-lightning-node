@@ -57,7 +57,7 @@ use lightning_dns_resolver::OMDomainResolver;
 use lightning_invoice::PaymentSecret;
 use lightning_net_tokio::SocketDescriptor;
 use lightning_persister::fs_store::FilesystemStore;
-use rand::RngCore;
+use rand::Rng;
 use rgb_lib::{
     bdk_wallet::keys::{bip39::Mnemonic, DerivableKey, ExtendedKey},
     bitcoin::{
@@ -2748,7 +2748,7 @@ pub(crate) async fn start_ldk(
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    rand::thread_rng().fill_bytes(&mut ephemeral_bytes);
+    rand::rng().fill_bytes(&mut ephemeral_bytes);
     let max_aggregated_media_size_per_channel_mb =
         static_state.max_aggregated_media_size_per_channel_mb as usize * 1024 * 1024;
     let rgb_file_transfer_handler: Arc<RgbFileTransferHandler> =

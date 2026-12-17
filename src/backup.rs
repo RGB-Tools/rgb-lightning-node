@@ -1,6 +1,6 @@
 use amplify::s;
 use chacha20poly1305::aead::{generic_array::GenericArray, stream};
-use rand::{distributions::Alphanumeric, Rng};
+use rand::{distr::Alphanumeric, RngExt};
 use scrypt::password_hash::Salt;
 use tempfile::TempDir;
 use walkdir::WalkDir;
@@ -52,13 +52,13 @@ pub(crate) fn do_backup(
     }
     let tmp_base_path = get_parent_path(backup_file)?;
     let files = get_backup_paths(&tmp_base_path)?;
-    let salt: String = rand::thread_rng()
+    let salt: String = rand::rng()
         .sample_iter(&Alphanumeric)
         .take(BACKUP_SALT_LENGTH)
         .map(char::from)
         .collect();
     tracing::debug!("using generated salt: {}", &salt);
-    let nonce: String = rand::thread_rng()
+    let nonce: String = rand::rng()
         .sample_iter(&Alphanumeric)
         .take(BACKUP_NONCE_LENGTH)
         .map(char::from)

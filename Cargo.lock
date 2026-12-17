@@ -4062,7 +4062,7 @@ dependencies = [
  "lightning-rapid-gossip-sync",
  "lightning-transaction-sync",
  "once_cell",
- "rand 0.8.8",
+ "rand 0.10.5",
  "regex",
  "reqwest",
  "rgb-lib",
