@@ -221,7 +221,11 @@ fn unzip(zip_path: &PathBuf, path_out: &Path) -> Result<(), APIError> {
             Some(path) => path_out.join(path),
             None => continue,
         };
-        if file.name().ends_with('/') {
+        let is_dir = file
+            .name()
+            .map_err(|e| APIError::Unexpected(format!("Failed to get file name: {e}")))?
+            .ends_with('/');
+        if is_dir {
             tracing::debug!("creating directory {i} as {}", outpath.display());
             create_dir_all(&outpath)?;
         } else {
