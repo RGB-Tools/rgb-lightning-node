@@ -19,7 +19,7 @@ async fn check_unauthorized(res: reqwest::Response) {
 }
 
 fn create_token(
-    root: &KeyPair,
+    root: &PrivateKey,
     user_role: Option<&str>,
     operations: Vec<&str>,
     expiration_date: Option<DateTime<Utc>>,
@@ -46,8 +46,8 @@ async fn authentication() {
 
     let test_dir_node1 = format!("{TEST_DIR_BASE}node1");
 
-    let root_keypair = KeyPair::new();
-    let root_public_key = root_keypair.public();
+    let root_key = PrivateKey::new();
+    let root_public_key = root_key.public();
 
     let node_address = start_daemon(
         &test_dir_node1,
@@ -58,7 +58,7 @@ async fn authentication() {
     .await;
 
     // admin can do everything
-    let admin_token = create_token(&root_keypair, Some("admin"), vec![], None);
+    let admin_token = create_token(&root_key, Some("admin"), vec![], None);
     let password = "a_password";
     init_with_bearer(node_address, password, None, &admin_token).await;
     let payload = unlock_req(password);
@@ -79,7 +79,7 @@ async fn authentication() {
     let now = Local::now().to_utc();
     let ten_seconds_later = now + chrono::Duration::seconds(10);
     let user_token = create_token(
-        &root_keypair,
+        &root_key,
         Some("custom"),
         vec!["/nodeinfo", "/networkinfo"],
         Some(ten_seconds_later),
@@ -125,7 +125,7 @@ async fn authentication() {
     check_unauthorized(res).await;
 
     // user with no role cannot do any operation
-    let user_token = create_token(&root_keypair, None, vec!["/nodeinfo"], None);
+    let user_token = create_token(&root_key, None, vec!["/nodeinfo"], None);
     let res = reqwest::Client::new()
         .get(format!("http://{node_address}/nodeinfo"))
         .bearer_auth(&user_token)
@@ -135,7 +135,7 @@ async fn authentication() {
     check_unauthorized(res).await;
 
     // user with unknown role cannot do any operation
-    let user_token = create_token(&root_keypair, Some("unknown"), vec!["/nodeinfo"], None);
+    let user_token = create_token(&root_key, Some("unknown"), vec!["/nodeinfo"], None);
     let res = reqwest::Client::new()
         .get(format!("http://{node_address}/nodeinfo"))
         .bearer_auth(&user_token)
@@ -145,7 +145,7 @@ async fn authentication() {
     check_unauthorized(res).await;
 
     // user with read-only role can only call read-only APIs
-    let user_token = create_token(&root_keypair, Some("read-only"), vec![], None);
+    let user_token = create_token(&root_key, Some("read-only"), vec![], None);
     let res = reqwest::Client::new()
         .get(format!("http://{node_address}/nodeinfo"))
         .bearer_auth(&user_token)
@@ -166,7 +166,7 @@ async fn authentication() {
     check_forbidden(res).await;
 
     // user cannot call any API after token revocation
-    let user_token = create_token(&root_keypair, Some("custom"), vec!["/nodeinfo"], None);
+    let user_token = create_token(&root_key, Some("custom"), vec!["/nodeinfo"], None);
     let res = reqwest::Client::new()
         .get(format!("http://{node_address}/nodeinfo"))
         .bearer_auth(&user_token)

@@ -1,5 +1,5 @@
 use amplify::s;
-use biscuit_auth::{builder::date, macros::*, KeyPair};
+use biscuit_auth::{builder::date, macros::*, PrivateKey};
 #[cfg(all(feature = "transaction-sync", feature = "electrum"))]
 use bitcoin::block::Header;
 #[cfg(all(feature = "transaction-sync", feature = "electrum"))]
