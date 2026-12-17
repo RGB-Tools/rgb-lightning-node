@@ -288,6 +288,29 @@ mod tests {
     }
 
     #[test]
+    fn encrypted_mnemonic_format_is_stable() {
+        // known answer computed with the format as first released: a change in the key
+        // derivation, the cipher or the payload layout would leave existing mnemonics
+        // undecryptable
+        const ENCRYPTED: &str = "AQoAAAAIAAAAAQcHBwcHBwcHBwcHBwcHBwcJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQlTJ5XSt6Cv/d7no6QUpvKaAGsAX5BDb2S8gefQEbJKJ6imXooOovR0Psro1evh4gxmj8EbDJVb8Z2m/3dj1WVqm8hHANKl53uv/M9/TJhi/6ndWEhLFvTsnn8JKi98lPudJAQuWi2mTJfCisSY";
+        let params = KdfParams {
+            log_n: 10,
+            r: 8,
+            p: 1,
+        };
+        let encrypted = encrypt_with(
+            PASSWORD,
+            params,
+            [7u8; MNEMONIC_SALT_LEN],
+            [9u8; MNEMONIC_NONCE_LEN],
+            MNEMONIC.as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(encrypted, ENCRYPTED);
+        assert_eq!(decrypt_mnemonic(PASSWORD, ENCRYPTED).unwrap(), MNEMONIC);
+    }
+
+    #[test]
     fn stored_work_factors_are_used() {
         // decrypting data encrypted with work factors other than the current ones can only
         // succeed if the ones stored along with it are being used

@@ -352,3 +352,44 @@ fn decrypt_file(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use bitcoin::hashes::{sha256, Hash};
+
+    use super::*;
+
+    #[test]
+    fn backup_encryption_format_is_stable() {
+        // known answer computed with the format as first released: a change in the salt
+        // decoding, the key derivation, the cipher or the stream construction would leave
+        // existing backups unrestorable
+        const CIPHERTEXT_SHA256: &str =
+            "45b5c022de54685367144f034e1f4598a1f3d3e6e7e70d7c95414738c78925d4";
+        const PASSWORD: &str = "password123";
+        const SALT: &str = "abcdefghijklmnopqrstuvwxyzABCDEF";
+        const NONCE: &str = "0123456789ABCDEFGHI";
+        assert_eq!(SALT.len(), BACKUP_SALT_LENGTH);
+        assert_eq!(NONCE.len(), BACKUP_NONCE_LENGTH);
+
+        // two full chunks plus a partial last one
+        let plaintext: Vec<u8> = (0..BACKUP_BUFFER_LEN_ENCRYPT * 2 + 10)
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let cleartext_path = dir.path().join("cleartext");
+        let encrypted_path = dir.path().join("encrypted");
+        let decrypted_path = dir.path().join("decrypted");
+        write(&cleartext_path, &plaintext).unwrap();
+
+        encrypt_file(&cleartext_path, &encrypted_path, PASSWORD, SALT, NONCE).unwrap();
+        let ciphertext = std::fs::read(&encrypted_path).unwrap();
+        assert_eq!(
+            sha256::Hash::hash(&ciphertext).to_string(),
+            CIPHERTEXT_SHA256
+        );
+
+        decrypt_file(&encrypted_path, &decrypted_path, PASSWORD, SALT, NONCE).unwrap();
+        assert_eq!(std::fs::read(&decrypted_path).unwrap(), plaintext);
+    }
+}
