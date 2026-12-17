@@ -1,7 +1,7 @@
 use amplify::s;
+use base64::{engine::general_purpose::STANDARD_NO_PAD as BASE64_NO_PAD, Engine};
 use chacha20poly1305::aead::{generic_array::GenericArray, stream};
 use rand::{distr::Alphanumeric, RngExt};
-use scrypt::password_hash::Salt;
 use tempfile::TempDir;
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
@@ -254,13 +254,11 @@ fn get_cypher_secrets(
     nonce_str: &str,
 ) -> Result<CypherSecrets, APIError> {
     // derive the key from the password, hashing it with scrypt and the provided salt
-    let salt = Salt::from_b64(salt_str)
-        .map_err(|e| APIError::Unexpected(format!("Failed to create salt: {e}")))?;
-    let mut salt_buf = [0u8; Salt::MAX_LENGTH];
-    let salt_bytes = salt
-        .decode_b64(&mut salt_buf)
+    // the salt is stored as unpadded standard base64
+    let salt_bytes = BASE64_NO_PAD
+        .decode(salt_str)
         .map_err(|e| APIError::Unexpected(format!("Failed to decode salt: {e}")))?;
-    let key = derive_key(password, salt_bytes, KdfParams::BACKUP_V1)?;
+    let key = derive_key(password, &salt_bytes, KdfParams::BACKUP_V1)?;
 
     // get nonce from provided str
     let nonce_bytes = nonce_str.as_bytes();

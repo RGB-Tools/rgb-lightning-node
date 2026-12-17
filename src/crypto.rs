@@ -79,15 +79,11 @@ impl KdfParams {
         let in_range = log_n <= Self::MAX_LOG_N
             && (1..=Self::MAX_R).contains(&r)
             && (1..=Self::MAX_P).contains(&p);
-        (in_range && ScryptParams::new(log_n, r, p, KEY_LEN).is_ok()).then_some(Self {
-            log_n,
-            r,
-            p,
-        })
+        (in_range && ScryptParams::new(log_n, r, p).is_ok()).then_some(Self { log_n, r, p })
     }
 
     fn to_scrypt(self) -> ScryptParams {
-        ScryptParams::new(self.log_n, self.r, self.p, KEY_LEN).expect("checked work factors")
+        ScryptParams::new(self.log_n, self.r, self.p).expect("checked work factors")
     }
 }
 
