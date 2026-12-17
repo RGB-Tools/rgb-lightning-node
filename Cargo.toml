@@ -59,7 +59,7 @@ clap = { version = "4.5.20", features = ["derive"] }
 electrum-client = { version = "0.24.0", default-features = false, features = ["use-rustls"], optional = true }
 esplora-client = { version = "0.12", default-features = false, features = ["blocking-https-rustls"], optional = true }
 futures = "0.3"
-hex = { package = "hex-conservative", version = "0.3.0", default-features = false }
+hex = { package = "hex-conservative", version = "1.3.0", default-features = false }
 lightning = { version = "0.2.0", path = "./rust-lightning/lightning", features = ["dnssec"] }
 lightning-background-processor = { version = "0.2.0", path = "./rust-lightning/lightning-background-processor" }
 lightning-block-sync = { version = "0.2.0", features = ["rpc-client", "tokio"], optional = true }

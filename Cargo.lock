@@ -2121,15 +2121,6 @@ dependencies = [
 
 [[package]]
 name = "hex-conservative"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "830e599c2904b08f0834ee6337d8fe8f0ed4a63b5d9e7a7f49c0ffa06d08d360"
-dependencies = [
- "arrayvec",
-]
-
-[[package]]
-name = "hex-conservative"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "271e0d19bcb473b6675739a2b536076b24a082316cb5199ad918edce10c599e8"
@@ -4113,7 +4104,7 @@ dependencies = [
  "electrum-client 0.24.1",
  "esplora-client",
  "futures",
- "hex-conservative 0.3.2",
+ "hex-conservative 1.3.0",
  "http",
  "lazy_static",
  "lightning",
