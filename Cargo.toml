@@ -49,7 +49,7 @@ anyhow = "1.0.93"
 axum = { version = "0.7.7", features = ["multipart"] }
 axum-extra = "0.9.4"
 # axum-macros = "0.4.2"  # uncomment to use debug_handler
-base64 = "0.22.1"
+base64 = "0.23.1"
 biscuit-auth = "7.0.0"
 bitcoin = "0.32"
 bitcoin-bech32 = "0.13"
