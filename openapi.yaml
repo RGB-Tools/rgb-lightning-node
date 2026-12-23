@@ -1930,7 +1930,7 @@ components:
       properties:
         invoice:
           type: string
-          example: rgb:icfqnK9y-wObZKTu-XJcDL98-sKbE5Mh-OuDJhiI-brRJrzE/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/~/bcrt:utxob:cbgHUJ4e-7QyKY4U-Jsj5AZw-oI0gxZh-7fxQY2_-tFFUAZN-4CgpX?expiry=1749906951&endpoints=rpcs://proxy.iriswallet.com/0.2/json-rpc
+          example: rgb:icfqnK9y-wObZKTu-XJcDL98-sKbE5Mh-OuDJhiI-brRJrzE/RWhwUfTMpuP2Zfx1~j4nswCANGeJrYOqDcKelaMV4zU/~/bcrt:utxob:cbgHUJ4e-7QyKY4U-Jsj5AZw-oI0gxZh-7fxQY2_-tFFUAZN-4CgpX?expiry=1749906951&endpoints=rpcs://proxy.iriswallet.com/1.0/json-rpc
     DecodeRGBInvoiceResponse:
       type: object
       required:
@@ -1969,7 +1969,7 @@ components:
           type: array
           items:
             type: string
-            example: rpcs://proxy.iriswallet.com/0.2/json-rpc
+            example: rpcs://proxy.iriswallet.com/1.0/json-rpc
         public_key:
           type:
             - string

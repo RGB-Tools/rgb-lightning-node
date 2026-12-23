@@ -444,7 +444,7 @@ Example proxy URLs (only when using proxy transport):
 | Environment | `transport_endpoints` |
 |-------------|-----------------------|
 | Local | `rpc://127.0.0.1:3000/json-rpc` |
-| Public | `rpcs://proxy.iriswallet.com/0.2/json-rpc` |
+| Public | `rpcs://proxy.iriswallet.com/1.0/json-rpc` |
 
 ### Bridged assets
 
